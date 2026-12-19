@@ -223,6 +223,7 @@ JSON を導入先の外へ保存します。Windows PowerShell 5.1 では `> fil
 - 導入先の独自の参照を直す: ルート規則の製品の節・製品の文書・独自の skill が上の 11 個を指していれば、外すか、残った文書への参照に替える。消えた skill の補足ファイル（`documents/development/project/<名前>.md`）は読まれなくなるので、要る内容を製品の文書へ移して消す。`exclude` の `"part": "log-design"` は残っていても止まらない（不要なので消してよい）。
 - worktree を片付ける前に、その worktree にしか無いファイル（`git worktree remove` が拒まずに消す ignore 済みのファイルを含む）を確かめるようになった（`worktree-parallel` Step 7、`finishing-a-development-branch`）。
 - 方針文書を、読む場面で分けた。`harness-runtime.md` から `harness-hooks.md` へ移したのは「効く範囲と限界」「会話の記録の引き継ぎ（context-handoff）」「質問と作業依頼のガード（owner-guard）」。`development-policy.md` §1.0「承認後の進め方」6〜8 の手順の全文（X4 の手順・順序 B・スピードモード・リモートなし・本番への反映）は `after-approval-cases.md` へ移した。§1.0 の番号は変わらない。製品の文書・skill が移った内容を元の文書の名前で指していれば、指す先を替える。製品の区切り（`ai-dev-helm:local`）は自分で移す: `harness-runtime.md` の移った節の中に置いたものは、更新後にファイルの末尾へ移るので、`harness-hooks.md` の同じ節へ。`development-policy.md` の移った手順のそばに置いたものは、知らせなしに §1.0 の節の末尾へ移るので、`after-approval-cases.md` へ。
+- `quality-check` の手順を、読む場面ごとのファイルに分けた（`references/step4-fix.md`・`step4-cycle2.md`・`step4-resume.md`・`step1-special.md`・`step6-exceptions.md`）。補足ファイル（`documents/development/project/quality-check.md`）・製品の文書・独自の skill が `step4-review.md`・`step0-step1.md`・`step5-step6.md`・`reviewer-prompts.md` の節を指していれば、`SKILL.md` の表で今のファイルを確かめて直す。
 
 ## 計測の範囲
 
