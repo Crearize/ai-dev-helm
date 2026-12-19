@@ -10,7 +10,7 @@
 | Project config | `.codex/config.toml` | Project-local subagent defaults; user permission settings are preserved |
 | Hook | `.codex/hooks/quality-gate.cjs` | Merge-gate hook (Node, cross-platform); always overwritten by init |
 | Hook | `.codex/hooks/review-budget.cjs` | Review-round budget (reserves a round before reviewers start) |
-| Hook | `.codex/hooks/context-handoff.cjs` | Saves the conversation record before `/compact` and `/clear` and puts its key points back (3.7.1; see `harness-runtime.md`) |
+| Hook | `.codex/hooks/context-handoff.cjs` | Saves the conversation record before `/compact` and `/clear` and puts its key points back (3.7.1; see `harness-hooks.md`) |
 | Hook registration | `.codex/hooks.json` | PreToolUse (quality-gate, review-budget), PostToolUse (review-budget), and PreCompact / SessionStart (`compact|clear`) / Stop (context-handoff), each appended at the end of its event's array |
 | AGENTS.md | `AGENTS.md` (project root) | AI configuration file |
 

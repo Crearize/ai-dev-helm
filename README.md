@@ -123,7 +123,7 @@ Codex は、信頼されていないフック（新しいもの、または `.co
 
 - 終了コード: `0` = 問題なし（`.ai-dev-helm.json` の `tools` に codex が無く、Codex が読む `.codex/hooks.json`（linked worktree では本体側のもの）も無いプロジェクトは、Codex の設定を読まずに `NOT APPLICABLE` と出して 0） / `1` = `ACTION REQUIRED`（プロジェクトかフックが信頼されていない、別の綴りのパスでだけ信頼されている、信頼の後に登録が変わった、無効にされている、信頼が今も有効か確かめられない、Codex が `hooks.json` を読み込めない） / `2` = 読めない（読もうとしたパスを表示。空の `--codex-home`、1 MB を超えるファイルも含む）
 - git の linked worktree では、Codex と同じく本体（main checkout）側の `hooks.json` を読み、どれを読んだかを表示します
-- 詳細は [harness-runtime.md](shared/documents/harness-runtime.md) の「効く範囲と限界」
+- 詳細は [harness-hooks.md](shared/documents/harness-hooks.md) の「効く範囲と限界」
 
 ### ローカルインストールで実行する場合
 
@@ -448,11 +448,11 @@ Codex には `.codex/agents/helm-*.toml`（designer / doc-reviewer / implementer
 
 ### 会話の記録の引き継ぎ（context-handoff、Claude Code・Codex）
 
-`init` は `.claude/hooks/context-handoff.cjs` を配り、`.claude/settings.json` の `PreCompact`・`SessionStart`（compact / clear）・`SessionEnd`（clear）・`Stop` に登録します。コンパクトと `/clear` の直前に、ユーザーの指示の原文・質問への回答・直近のやり取り・変更したファイル・git と PR の操作を会話記録からプログラムで抜き出して `~/.claude/context-handoff/` に保存し、直後にその要点（1 万文字未満）と記録の場所を文脈に戻します。秘密情報らしい文字列（URL の中のパスワード、よくあるトークンの形）は `[REDACTED]` に置き換えて保存します。文脈が 30 万トークンを超えると、区切りで `/clear` してよいことを画面に知らせます。環境変数 `AI_DEV_HELM_HANDOFF=off` で止められます。長い会話を、やり取りを失わずに整理するための仕組みです（フックから `/clear`・`/compact` は起こせないので、打つのはユーザーです）。Codex を使う導入先には、同じ本体を `.codex/hooks/context-handoff.cjs` に配り、`.codex/hooks.json` の `PreCompact`・`SessionStart`（compact / clear）・`Stop` に登録します（記録は `~/.codex/context-handoff/`、戻す要点は Codex の上限の 2,500 トークン以内。新しい 3 件は Codex の起動時の確認で信頼します）。詳細は [harness-runtime.md](shared/documents/harness-runtime.md) の「会話の記録の引き継ぎ」。
+`init` は `.claude/hooks/context-handoff.cjs` を配り、`.claude/settings.json` の `PreCompact`・`SessionStart`（compact / clear）・`SessionEnd`（clear）・`Stop` に登録します。コンパクトと `/clear` の直前に、ユーザーの指示の原文・質問への回答・直近のやり取り・変更したファイル・git と PR の操作を会話記録からプログラムで抜き出して `~/.claude/context-handoff/` に保存し、直後にその要点（1 万文字未満）と記録の場所を文脈に戻します。秘密情報らしい文字列（URL の中のパスワード、よくあるトークンの形）は `[REDACTED]` に置き換えて保存します。文脈が 30 万トークンを超えると、区切りで `/clear` してよいことを画面に知らせます。環境変数 `AI_DEV_HELM_HANDOFF=off` で止められます。長い会話を、やり取りを失わずに整理するための仕組みです（フックから `/clear`・`/compact` は起こせないので、打つのはユーザーです）。Codex を使う導入先には、同じ本体を `.codex/hooks/context-handoff.cjs` に配り、`.codex/hooks.json` の `PreCompact`・`SessionStart`（compact / clear）・`Stop` に登録します（記録は `~/.codex/context-handoff/`、戻す要点は Codex の上限の 2,500 トークン以内。新しい 3 件は Codex の起動時の確認で信頼します）。詳細は [harness-hooks.md](shared/documents/harness-hooks.md) の「会話の記録の引き継ぎ」。
 
 ### 質問と作業依頼のガード（owner-guard、Claude Code）
 
-`init` は `.claude/hooks/owner-guard.cjs` を配り、`.claude/settings.json` の `PreToolUse`（`AskUserQuestion`）と `Stop` に登録します（3.8.0）。質問の各問いの header の先頭に区分（`業務` `客先` `費用` `資源` `取消` `範囲` `本番` `差異` `設計` `延長` `テスト` `その他`）が無いとき、`業務` `客先` `範囲` の問いに「（調べたもの: …）」が無いとき、最後に予約した quality・production のレビューが上限の内なのに `延長` を聞いたとき（X1 の停滞などは `延長:停滞` 等で聞ける）に差し戻し、`テスト` には「無料・副作用なし・30 分以内なら聞かずに実施」の注意を出します。最後の応答でユーザーに操作を頼んだとき（「実行してください」等。`[本人の操作]` と理由が無いとき）も差し戻します。AI のうっかり防止で、読めない入力は通します。Codex・Cursor には登録せず、同じ規則を文章（development-policy §1.0 の 9）で守ります。詳細は [harness-runtime.md](shared/documents/harness-runtime.md) の「質問と作業依頼のガード」。
+`init` は `.claude/hooks/owner-guard.cjs` を配り、`.claude/settings.json` の `PreToolUse`（`AskUserQuestion`）と `Stop` に登録します（3.8.0）。質問の各問いの header の先頭に区分（`業務` `客先` `費用` `資源` `取消` `範囲` `本番` `差異` `設計` `延長` `テスト` `その他`）が無いとき、`業務` `客先` `範囲` の問いに「（調べたもの: …）」が無いとき、最後に予約した quality・production のレビューが上限の内なのに `延長` を聞いたとき（X1 の停滞などは `延長:停滞` 等で聞ける）に差し戻し、`テスト` には「無料・副作用なし・30 分以内なら聞かずに実施」の注意を出します。最後の応答でユーザーに操作を頼んだとき（「実行してください」等。`[本人の操作]` と理由が無いとき）も差し戻します。AI のうっかり防止で、読めない入力は通します。Codex・Cursor には登録せず、同じ規則を文章（development-policy §1.0 の 9）で守ります。詳細は [harness-hooks.md](shared/documents/harness-hooks.md) の「質問と作業依頼のガード」。
 
 詳細と起動例は [harness-runtime.md](shared/documents/harness-runtime.md)。レビューの別名への偽装、親自身の思考内レビュー、外部 CLI、無効化したフックや改ざんまで防ぐセキュリティ境界ではありません。フックを信頼・有効化した実行環境で使用してください。
 
