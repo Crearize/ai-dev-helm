@@ -331,18 +331,8 @@ Select options (space-separated): 1 2 3 4
 |---------|------|-----------|
 | **brainstorming** | アイデアを設計に落とし込む | 実装の前に必ず使う。設計 → 設計レビュー → ユーザーへのレビュー依頼と承認（Design Gate）。承認後は確認せずに最後まで進め、設計との差異が無ければマージまで行う。安全側でない差異があればマージの前に確認 |
 | **writing-plans** | 実装計画を策定する | 設計完了後、コードに触る前に計画を書く |
-| **executing-plans** | 計画を実行する | 書いた計画に基づいてタスクを実行する |
 | **subagent-driven-development** | サブエージェントで並列実装 | 独立したタスクを並列に実行する |
-| **test-driven-development** | TDD で実装する | テストを先に書き、実装を後から行う |
-| **systematic-debugging** | 体系的にデバッグする | バグ・テスト失敗に遭遇した時 |
-| **dispatching-parallel-agents** | 並列エージェントを活用 | 2 つ以上の独立タスクを同時に処理する |
-| **requesting-code-review** | コードレビューを依頼する | 実装完了後、マージ前の品質確認 |
-| **receiving-code-review** | コードレビューを受ける | レビューフィードバックを受けた時の対応 |
-| **verification-before-completion** | 完了前の検証 | 作業完了を宣言する前に証拠を確認する |
 | **finishing-a-development-branch** | ブランチ完了処理 | 実装・テスト完了後のマージ/PR/クリーンアップ判断 |
-| **using-git-worktrees** | Git Worktree を活用 | 現在の作業を中断せずに別機能を開発する |
-| **using-superpowers** | スキルシステムの初期化 | 会話開始時に関連スキルを自動検出する |
-| **writing-skills** | 新しいスキルを書く | カスタムスキルの作成・テスト |
 
 ### project スキル（プロジェクト運用）
 
@@ -363,7 +353,6 @@ Select options (space-separated): 1 2 3 4
 | **feature-documentation** | 機能・知識ドキュメント化 | 機能/サービス/要件/前提条件を追加・変更したとき。新規ならドキュメント作成、既存があれば更新 |
 | **generate-docs** | ドキュメント生成 | コードベースから API・アーキテクチャ等のドキュメントを生成する |
 | **lint-scaffolding** | Lint 資産の配線 | init が配置した `lint/` 資産（ast-grep / ESLint / Checkstyle / ミューテーション設定）の採否判断と配線、カバレッジマップ作成 |
-| **log-design** | ログ設計 | ログ出力の設計・レビュー時の観点 |
 | **self-improvement** | 任意の運用改善 | 繰り返す問題を必要時に記録。原因箇所の修正と既存ルールの削除・統合を優先し、通常の完了条件にはしない |
 | **implementation-report** | 実装レポート | PR 作成時の実装レポート生成 |
 
@@ -572,7 +561,7 @@ ai-dev-helm/
 │   └── utils.js                # 共通ユーティリティ
 │
 ├── skills/                     # AI スキル定義
-│   ├── superpowers/            #   開発プロセス系（14 スキル）
+│   ├── superpowers/            #   開発プロセス系（4 スキル）
 │   └── project/                #   プロジェクト運用系（15 スキル）
 │
 ├── stacks/                     # 技術スタック別リソース
@@ -831,7 +820,7 @@ Cursor を選択した場合、スタック固有のコーディングルール�
 - 設計と計画は影響・不確実性に合わせた深さにする。親による直接実装も選べる
 - 実装方法にかかわらず、独立したテスト期待値と必要な品質チェックを維持する
 
-スキルの適用条件から、原因調査には systematic-debugging などを選びます。実装を伴う変更は、規模にかかわらず brainstorming の Design Gate（設計レビュー → ユーザーへのレビュー依頼と承認）を通してから実装します。免除は誤字と設計判断を含まない数行の明白な修正、および承認済みの設計の範囲内の修正（quality-check の指摘への対応など）だけです。配布する superpowers 本文にも同じ方針を適用し、同期時に patch の競合を検出します。既存導入先への反映は [更新ガイド](shared/documents/harness-upgrade.md) を参照してください。
+スキルの適用条件から、順番や引き継ぎのある作業には writing-plans などを選びます。実装を伴う変更は、規模にかかわらず brainstorming の Design Gate（設計レビュー → ユーザーへのレビュー依頼と承認）を通してから実装します。免除は誤字と設計判断を含まない数行の明白な修正、および承認済みの設計の範囲内の修正（quality-check の指摘への対応など）だけです。配布する superpowers 本文にも同じ方針を適用し、同期時に patch の競合を検出します。既存導入先への反映は [更新ガイド](shared/documents/harness-upgrade.md) を参照してください。
 
 ### クリティカルルールのレベル分け
 

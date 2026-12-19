@@ -38,5 +38,10 @@ When upstream moves, removes or adds files (3.7.0, #206):
   there later is drift: decide to ship it, or drop it in `transform-skills.sh`
   with the reason (v7.0.1's `subagent-driven-development/references/` and
   `brainstorming/builder-check-prompt.md` are dropped there).
+- A skill the harness stops shipping (3.9.0, #256) leaves `SKILLS` in
+  `transform-skills.sh`, `scripts/skill-overlays/<name>/` and
+  `skills/superpowers/<name>/` together: the script neither copies nor deletes
+  a skill it does not list, and a leftover overlay would write its files back
+  (`lib/skill-transform.test.js` fails on one).
 - Do not write `$1`, `$ARGUMENTS` and similar in a skill body: Claude Code
   replaces them with the arguments the skill was invoked with.

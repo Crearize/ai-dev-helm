@@ -26,6 +26,6 @@ Handoff integrity:
 - Quote the spec verbatim, preserving invisible characters.
 - For a pure move, verify that the content before and after the move matches verbatim.
 
-The parent may implement directly. Delegate only useful independent bounded work, accounting for briefing, rediscovery, and integration cost as well as model cost. Use executing-plans for continuation or subagent-driven-development when delegation is chosen. Do not ask the user to select an execution mechanism already authorized by the task.
+The parent may implement directly. Delegate only useful independent bounded work, accounting for briefing, rediscovery, and integration cost as well as model cost. To continue an existing plan, read the plan and its progress, check its assumptions against the repository, and keep the completed work and the decisions already made. Use subagent-driven-development when delegation is chosen. Do not ask the user to select an execution mechanism already authorized by the task.
 
 The final change still passes the project's independent quality-check and relevant verification.

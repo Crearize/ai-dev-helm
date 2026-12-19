@@ -129,8 +129,8 @@ jobs:
         if: steps.check.outputs.needed == 'true' && steps.transform.outcome == 'success'
         run: |
           SKILL_COUNT=$(find skills/superpowers -name "SKILL.md" | wc -l)
-          if [ "$SKILL_COUNT" -ne 14 ]; then
-            echo "::error::Expected 14 skills after transformation, got $SKILL_COUNT"
+          if [ "$SKILL_COUNT" -ne 4 ]; then
+            echo "::error::Expected 4 skills after transformation, got $SKILL_COUNT"
             exit 1
           fi
           echo "Verified: $SKILL_COUNT skills found"

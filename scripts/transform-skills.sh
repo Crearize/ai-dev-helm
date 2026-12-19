@@ -9,22 +9,15 @@ set -euo pipefail
 SRC="$1"
 DEST="$2"
 
-# Skills to copy (directory names)
+# Skills to copy (directory names). 3.9.0 (#256) ships these four only. A skill
+# taken off this list takes its overlay (scripts/skill-overlays/<name>) and its
+# skills/superpowers/<name> with it: this script neither copies nor deletes a
+# skill that is not listed, and a leftover overlay would write its files back.
 SKILLS=(
     brainstorming
     writing-plans
-    executing-plans
-    test-driven-development
-    systematic-debugging
-    dispatching-parallel-agents
     subagent-driven-development
-    verification-before-completion
     finishing-a-development-branch
-    requesting-code-review
-    receiving-code-review
-    using-git-worktrees
-    using-superpowers
-    writing-skills
 )
 
 # Files to exclude (patterns).
@@ -155,15 +148,14 @@ find "$DEST" -name '*.helm-sed-bak' -type f -delete
 # rendering in some Markdown viewers. Widen the outer fences after copying.
 find "$DEST" -name '*.md' -print0 | xargs -0 "$SCRIPT_DIR/fix-nested-fences.sh"
 
-# Files the harness does not ship: executing-plans/scripts (task-start/task-done
-# belong to upstream's native execution, which the harness replaces), the Muse
-# tool mapping (an unsupported runtime), subagent-driven-development/references
+# Files the harness does not ship: subagent-driven-development/references
 # (upstream v7's five-round fix loop and final whole-branch review contradict
-# the harness's review rounds, which its SKILL.md overlay defines) and
-# brainstorming/builder-check-prompt.md (the harness keeps no prompt of its own
-# for that check).
-rm -rf "$DEST/executing-plans/scripts" "$DEST/using-superpowers/references/muse-tools.md" \
-    "$DEST/subagent-driven-development/references" "$DEST/brainstorming/builder-check-prompt.md"
+# the harness's review rounds, which its SKILL.md overlay defines; v7.1.0's
+# branch-guard.md repeats what brainstorming and branch-workflow already say -
+# a task branch first, never main - and sends the reader to a skill the harness
+# does not ship) and brainstorming/builder-check-prompt.md (the harness keeps no
+# prompt of its own for that check).
+rm -rf "$DEST/subagent-driven-development/references" "$DEST/brainstorming/builder-check-prompt.md"
 
 # Policy lives in harness-owned overlays (scripts/skill-overlays), not line
 # patches: each overlay records the hash of the upstream file it was written
