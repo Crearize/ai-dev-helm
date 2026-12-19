@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.9.0](https://github.com/Crearize/ai-dev-helm/compare/v3.8.0...v3.9.0) (2026-12-19)
+
+
+### Added
+
+* **harness:** 3.9.0 PR 1 - drop the unused skills and the superpowers sync ([#256](https://github.com/Crearize/ai-dev-helm/issues/256)) ([#258](https://github.com/Crearize/ai-dev-helm/issues/258)) ([a816aa7](https://github.com/Crearize/ai-dev-helm/commit/a816aa7da3a92d05542507a8a8c13385d4327c51))
+* **harness:** 3.9.0 PR 4 - one short shared block for the three tools ([#256](https://github.com/Crearize/ai-dev-helm/issues/256)) ([#262](https://github.com/Crearize/ai-dev-helm/issues/262)) ([9e5f753](https://github.com/Crearize/ai-dev-helm/commit/9e5f753ec279b9fc4867f833331a2860d4c6afe8))
+
+
+### Changed
+
+* **quality-check:** 3.9.0 PR 3 - split the references by when they are read ([#256](https://github.com/Crearize/ai-dev-helm/issues/256)) ([#261](https://github.com/Crearize/ai-dev-helm/issues/261)) ([d92c36d](https://github.com/Crearize/ai-dev-helm/commit/d92c36de94329534397e9287fa518f3edb9150ea))
+
+
+### Documentation
+
+* **harness:** 3.9.0 PR 2 - split the policy documents by when they are read ([#256](https://github.com/Crearize/ai-dev-helm/issues/256)) ([#260](https://github.com/Crearize/ai-dev-helm/issues/260)) ([17618c2](https://github.com/Crearize/ai-dev-helm/commit/17618c27d638a35b49befec4a62d967c92a8f95a))
+
 ## [3.8.0](https://github.com/Crearize/ai-dev-helm/compare/v3.7.3...v3.8.0) (2026-11-22)
 
 
