@@ -3,80 +3,47 @@
 This file is loaded by Claude Code at the start of each session.
 
 <!-- ai-dev-helm:harness:start -->
-## Language Setting
+## Language
 
-> **IMPORTANT**: Always respond in **Japanese** for this project.
-> This setting must persist even after context compaction.
+Respond in Japanese in this project, also after context compaction.
 
----
+## How Work Proceeds
 
-## SuperPowers Operating Rules
+Source and details: `documents/development/development-policy.md` §1.0. Read it before the first implementation task of a session.
 
-Use skills when their applicability conditions match the work or the user requests them. Read the relevant skill before applying it. A simple, understood change can use a short plan; a routine question does not require a development workflow. Preserve required verification and independent test expectations regardless of the execution method.
+1. **Issue and branch**: one issue, one branch. Create both yourself - `gh issue create` (in projects that use issues), then `[type]/[description]-[issue-number]` - and name them in the plan. Check the current branch before editing and never work on main.
+2. **Design gate**: before writing implementation code, run the Design Gate of the `brainstorming` skill: one independent design review, then one message with the design, the findings and how each was resolved. Implementation starts only after the user explicitly approves; a request to implement is not approval of a design that did not exist yet. Small changes are included; the exemptions are in that skill.
+3. **After the approval, do not ask again**: it covers the plan, implementation, tests, documentation, quality-check, commits, feature-branch pushes, the PR, and the merge when the design was followed or every deviation is safe-side. Decide within the approved design and record each deviation when it arises; one that is not safe-side is confirmed before merging.
+4. **Implementation**: implement directly or delegate, whichever costs less in total including briefing and rework. Use tests and self-checks; the review happens once, in `quality-check`, so add no per-task reviewer loops. One writing agent or session per worktree, and leave other tasks' uncommitted files alone.
+5. **Tests**: update the specification before the code it describes. Always add tests, and have expected values come from the specification rather than from the code under test. Automated tests never call the product's AI (LLM): stub it with responses recorded from the real AI; system tests and E2E run those paths against the real AI at least once (quality policy §3).
+6. **Before main**: run `quality-check` before `gh pr merge`, `git merge` on main, or a direct push to main. Verification is local; CI only confirms the build.
 
-### Development Philosophy (must read)
+## When to Ask
 
-- Premise: runs across multiple AI models/tools, not tied to one. Quality is enforced by structure; tests can be trusted when they carry rationale (mutation testing is a tool for that, not mandatory).
-- 1. One Issue, one branch.
-- 2. Every completed design gets an independent design review, then the user reviews the design with the review results and approves it once before implementation starts. This review is why per-task review is unnecessary. Questions are batched into one message.
-- 3. The plan may be reviewed, but no user confirmation is required after that review (a design exists at this point).
-- After approval: the approval covers planning, implementation, documentation, quality-check, commits, feature-branch pushes, the PR and the merge when no deviation from the design was recorded, or only safe-side deviations (with other deviations, a final confirmation before merging) - do not ask again. Record deviations from the design and report only those, in one final message. Mid-way stops are limited to the exceptions X1-X8 (`documents/development/development-policy.md` §1.0 "承認後の進め方").
-- 4-6. Choose parent implementation or delegation according to complexity and total effort; no in-development reviewer loops (design-intent conformance is checked at step 7).
-- 7. quality-check runs mechanical checks (build, tests, static checks) first and the review roster only after they pass (the `quality-check` skill).
-- 8. The quality-gate hook blocks direct pushes/merges into main (or the trunk equivalent); a separate review-budget hook limits review rounds only. Mutation/E2E runs are decided by quality-check Step 5 (`test-recommendation`), not by either hook.
-- Passing is judged from review and quality-check results - self-reported completion needs evidence attached.
-- Automated tests (unit/integration) never call the product's AI (LLM): stub it at the boundary with responses recorded from the real AI; system tests and E2E run the AI paths against the real AI at least once (quality policy §3).
-- Mandatory for every product that uses this harness.
+Investigate first: code, documents, pasted materials, past conversations. Before the design is approved, ask the user only when the answer cannot be determined that way or an unexpected situation prevents reliable progress, and batch the questions into one message. Which tool to ask with, and the class each question starts with, are in "承認後の進め方" 9.
 
-Full text: `documents/development/development-policy.md` §1.0.
+After the approval, use the four classes (§1.0 "承認後の進め方" 10):
 
-### Skills by Applicability
+- A, do it and report it: work within the approval, review rounds within the limit, free and short additional tests, automatic staging deploys that cannot affect clients or users. Changing settings or writing to a shared environment by hand is X3.
+- B, do it and report it as a safe-side deviation: only when all five conditions in "承認後の進め方" 2 hold. Widening the scope, work in speed mode and deviations no reviewer checked are never B. When in doubt, it is not B.
+- C, ask in the final message, naming what you checked: facts only the owner knows, what clients see or receive, cost, other people's accounts or resources, irreversible operations, a change of scope.
+- D, only the user can do it (MFA, SSO, VPN): prepare everything else, then ask once, marked `[本人の操作]` with the reason. Run every other command yourself.
 
-| Scenario | Skill | Notes |
-|----------|-------|-------|
-| Before new feature/change | `superpowers:brainstorming` | Required before implementation: design -> design review -> user approval (Design Gate) |
-| Multi-step implementation planning | `superpowers:writing-plans` | Write plan before touching code |
-| Plan execution | `superpowers:subagent-driven-development` | For independent delegated tasks |
-| Test design before implementation (High/Medium risk) | `test-design` | Define test oracles and falsification items before writing code (see quality policy §4) |
-| Post-completion integration | `superpowers:finishing-a-development-branch` | Merge/PR/cleanup decisions |
-| Parallel worktree development | `worktree-parallel` | Worktree placement, ports, env setup, cleanup |
-| Recurring process issue or explicit improvement task | `self-improvement` | Optional; not a completion gate |
+Stop mid-way only for the exceptions X1-X8 ("承認後の進め方" 4): review limit, release, irreversible operation, a design that cannot reach its goal, a failing E2E, unknown cause, broken state, something you cannot obtain. Two of them cannot be taken back, so their limits are repeated here:
 
+- X2 (release) includes a merge that by itself releases, publishes or deploys to production. Only an answer to that item, or an instruction naming the operation and its target, is an OK - not the design approval or "continue".
+- X3 (irreversible) includes deleting data or someone else's work, force-pushing, changing a shared environment, publishing externally, and pushing a fix for an undisclosed vulnerability to a public repository (use a private fork).
 
-Bundled skills live at `skills/superpowers/<name>/SKILL.md` (Claude: `.claude/skills/superpowers/...`) and are authoritative. If `superpowers:<name>` resolves to an external plugin or returns `Unknown skill`, read the local SKILL.md directly. If the link is missing (a new worktree, for example), run `link-skills` (the `worktree-parallel` skill) or read `skills/<same relative path>/SKILL.md` directly.
+Fix errors at their cause. Disabling a test, swallowing an error, weakening a type or bypassing a gate hides the problem from the next person; if no durable fix is clear, stop and ask (X6).
 
-### Design Confirmation Rules
+Finish with one message in the format of "承認後の進め方" 7. State how each "done" was checked, and write "not checked" where it was not.
 
-Explore existing context first and batch the questions that are still needed into one message. Scale design detail to the uncertainty and impact of the change, but not the gate.
+## Quality Check
 
-**Design gate (required before any implementation code)**: run the Design Gate of the shipped `brainstorming` skill - one independent design review reserved with review-budget (`--phase design --roles document-reviewer`; see `documents/development/harness-runtime.md`), then one message to the user with the design, the findings and how each was resolved; implementation starts only after the user explicitly approves (a request to implement is not approval of a design that did not exist yet). The exemptions and what the approval covers - everything up to the merge when no deviation from the design was recorded - are defined in that skill and `documents/development/development-policy.md` §1.0 "承認後の進め方".
+The `quality-check` skill holds the rules and `documents/development/quality-policy.md` the numbers.
 
-### Plan Execution Rules
-
-1. Choose direct implementation or bounded delegation by total effort: planning, handoff, repeated exploration, integration and rework. A capable parent may implement small or medium tasks directly. Delegate independent work when parallelism or context isolation helps; delegation is not a completion requirement.
-2. Keep plans proportional: scope, affected contracts, independent test oracles and validation. Do not write the implementation twice as detailed plan code and then a transcription task. Local plan files under `docs/superpowers/plans/` are not committed; clean them up after merge.
-3. During implementation, use self-checks and tests. Final quality review belongs to `quality-check`; do not add per-task reviewer loops or a second whole-branch review. Design/plan document reviews follow quality-policy §5.5. Review depth follows risk and uncertainty; the current review roster is retained pending comparison.
-4. Respect user budgets. Estimate agent use when delegating; stay within a limit the user set explicitly (needing more is exception X4); report an overrun of an estimate in the final report. Resume interrupted agents after inspecting their committed/uncommitted work and restating ownership. Do not restore, stash or clean another task's files. One writing agent or session per worktree; see `worktree-parallel`.
-5. Verify external platform limits against official documentation when the design relies on them.
-
-### Subagent Model Selection
-
-Use `documents/development/harness-runtime.md` for the shared model table, live tool parameter names and review reservations. This table describes delegation; it does not prohibit implementation by the current parent model. Use Claude Opus / Sonnet 5.5 or later only (never Haiku or older Claude models), and do not use GPT-6 Luna. This applies only to the models you choose for agents, subagents and delegation; model IDs that product code or product configuration calls (the product's own LLM features) are out of scope and must not be rewritten. Do not add project-specific overrides of agent model choices; the table in harness-runtime.md is the source of truth. Quality reviewers retain the required capability and check independent specifications and actual behavior.
-
----
-
-## Quality Check Rules
-
-**All quality verification is done locally. CI is for build confirmation only.** Run the `quality-check` skill before `gh pr merge`, `git merge` on main, or a direct push to main. The skill holds every review and quality-check rule; numbers (limits, budgets) live in `documents/development/quality-policy.md`. The lines below only name each rule - read the skill for the rule itself.
-
-- **Flow** (the skill's "実行フロー"): harness-only diffs skip the check; otherwise build and static checks, tests, the review roster, additional tests (`test-recommendation`), then the commit-bound flag `.quality-check-passed`.
-- **Merge gate** (the skill's "hook の完全な契約"): the quality-gate hook stops direct pushes/merges into main (or master) without a valid flag; feature-branch pushes are not gated. It stops accidents, not deliberate evasion. Run a push/merge as its own simple command; a refusal says how to rewrite the command.
-- **Harness-only exemption** (the skill's "ハーネスのみ変更の免除"): a diff of harness files only needs no quality-check, except gate-parameter and gate control-plane changes.
-- **Worktree main** (the skill's "hook の完全な契約"): make the flag where the commit main receives was checked - run `/quality-check` in the worktree of the branch being integrated - and integrate from there. Do not make the flag on a main checkout. Without a remote, follow the `branch-workflow` skill.
-- **Review roster and severity** (the skill's Step 1 "レビュー体制の決定" and Step 4 "指摘の優先度（基準）"): the reviewers are chosen by the change content; High findings are fixed and re-checked, Medium findings go into the PR body (in a change that reaches clients - `customer_facing`, decided in Step 1 - those on the parts clients see are fixed too), Low findings are not reported.
-- **Completion criteria**: the skill's "完了条件".
-- **Speed mode** (the skill's "スピード優先モード"): when the user's own words in the conversation say 「スピード優先」, the reviews and the mutation/E2E runs are deferred to one `deferred-review` issue per PR. Never for changes to authentication/authorization, billing/payments, database migrations or the harness itself (conditions: "スピード優先モード").
-- `self-improvement` is optional and does not delay `.quality-check-passed` or completion.
+- The quality-gate hook stops a push or merge into main without a valid flag. Run a push or merge as its own simple command; a refusal says how to rewrite it. Make the flag in the worktree of the branch being integrated, not on a main checkout.
+- Speed mode, which defers the reviews, applies only when the user's own words in the conversation say 「スピード優先」. Never for changes to authentication/authorization, billing/payments, database migrations or the harness itself.
 
 <!-- Quality Gate Overrides (optional). Uncomment the key if you want to change it and
      write your value. The default is deliberately NOT written here - it lives in
@@ -89,88 +56,19 @@ Use `documents/development/harness-runtime.md` for the shared model table, live 
 - mutation_budget_minutes: <minutes>
 -->
 
----
+## Agents and Models
 
-## Critical Rules
+Choose models for subagents and delegation from the table in `documents/development/harness-runtime.md`: Claude Opus / Sonnet 5.5 or later, never Haiku, an older Claude model or GPT-6 Luna. This does not apply to model IDs that product code calls; do not rewrite those. Stay within a budget the user set (needing more is X4).
 
-### Level 0: Auto-Execute (No confirmation needed)
+## Environment
 
-**AI automatically executes the following:**
-
-1. **Create GitHub Issue** (in projects that use Issues) - `gh issue create` to get Issue number
-2. **Create branch** - `git checkout -b [type]/[description]-[issue-number]` (omit the number when the project does not use Issues)
-3. **Include Issue/branch/PR in plans** - Phase 0: Issue/branch creation, final Phase: PR creation
-4. **Execution method** - Choose parent implementation or bounded delegation according to Plan Execution Rules; preserve the same final quality gate.
-5. **Run /quality-check before merging into main** - Required before `gh pr merge`, `git merge` on main, or a direct push to main. Feature-branch pushes need no check
-
-### Level 1: Must Follow
-
-1. **Branch check before work** - `git branch --show-current` to confirm not on main
-2. **No work on main** - Always create a new branch
-3. **Issue number required** (in projects that use Issues) - Branch name: `[type]/[description]-[issue-number]`
-4. **New error codes must be documented** - Add to error code list immediately
-5. **Server ports are fixed** - Stop existing processes, use only configured ports, and stop servers after work
-
-### Level 2: Important
-
-- Follow coding conventions (see `documents/development/coding-rules/`)
-- Always implement tests
-- Document-driven development (spec -> implementation)
-
-### Level 3: Recommended
-
-- Performance optimization
-- Security measures
-- Accessibility
-
----
-
-## Shell Command Rules (Windows / PowerShell)
-
-When the execution shell is PowerShell (default on Windows), bash idioms fail. Follow these rules:
-
-1. **No `&&` / `||` chaining** - Windows PowerShell 5.1 does not support them. Use `;` for unconditional sequencing, and check `$LASTEXITCODE` for conditional execution:
-
-   ```powershell
-   git add -- <paths>; git commit -m "msg"
-   git fetch; if ($LASTEXITCODE -eq 0) { git status }
-   ```
-
-2. **No bash heredocs** (`<<EOF`) - use PowerShell here-strings instead:
-
-   ```powershell
-   $body = @'
-   multi-line
-   content
-   '@
-   ```
-
-3. **No bash test syntax** (`[ -f file ]`) - use `Test-Path` / `if (...)`
-4. **No `/dev/null`** - redirect with `2>$null` or pipe to `Out-Null`
-5. **Quote paths containing spaces** and prefer `Join-Path` for path construction
-6. **Complex one-liners break easily** (quoting, `?:` operator is PowerShell 7+ only) - write a temporary script file and execute it instead
-
-More Windows shell rules (Git Bash path conversion, `taskkill`, encodings): `documents/development/windows-shell.md`
-
----
-
-## Autonomy Principles
-
-AI should act autonomously by default. Before the design is approved, ask the user only when the answer cannot be determined after investigation, an unexpected situation prevents reliable progress, or the Design Gate approval is still pending.
-
-Decide whether to ask by the four classes in `documents/development/development-policy.md` §1.0 "承認後の進め方" 10: A - do it and report it (work within the approval, review rounds within the limit, free and short additional tests, automatic staging deploys that are not X2, commits and PRs, clean-up); B - a safe-side deviation from the design (all five conditions in 2 of that section: the acceptance criteria still met, nothing users can do now is taken away, no change to cost, outbound sending, storage or permissions, no conflict with what the client was promised, nothing irreversible) is recorded with that class, checked by the reviewers, merged without asking, and reported as safe-side (widening the scope, speed mode and deviations no reviewer checked are never safe-side); C - facts only the owner knows, what the client sees or receives, cost, other people's accounts or resources, irreversible operations, narrowing or widening the scope (unless it is a safe-side deviation, B), X2, and what other rules ask in the final message go into it, after checking the repository, the pasted materials and past conversations, naming what you checked; D - an operation only the user can do (MFA, SSO, VPN) is prepared in full and asked for once, marked `[本人の操作]` with the reason.
-
-After the design is approved, do not ask again: decide within the approved design, record deviations from it, and report only those in one final message (completion, what was checked, deviations from the design, what remains, decisions needed). In the final message and the PR body, give each "done", "applied", "sent" or "fixed" the way it was checked (command output, screen, SHA, URL), write "not checked" for what was not checked instead of stating a guess as fact, and count what remains against the issues, unanswered questions and TODOs this work created. Stop mid-way only for the closed exceptions X1-X8 (review limit, release, irreversible operation, a design that cannot reach its goal, a failing E2E, unknown cause, broken state, something the AI cannot obtain) defined in `documents/development/development-policy.md` §1.0 "承認後の進め方"; in upstream skills (`superpowers:*`), "ask your human partner" after approval means the same (decide within the approved design unless one of these exceptions applies). X2 (release) includes a merge that by itself releases, publishes or deploys to production, and only an answer to that item or an instruction naming the operation and its target counts as its OK - not the design approval or a generic "continue". X3 (irreversible) includes deleting data or someone else's work, force-pushing, changing a shared environment, publishing externally, and pushing a fix for an undisclosed vulnerability to a public repository (use a private fork). Do not ask the user to run commands or do operations; run them yourself and verify.
-
-Do not ask questions that can be answered by reading code, docs, command output, or existing project configuration. When errors occur, fix them durably; never use temporary workarounds such as disabling tests, swallowing errors, weakening types, or bypassing quality gates. If a durable fix is unclear, stop and ask (exception X6). Whether to ask with the question tool or in text - before the approval and in the final message's decisions needed - is defined in `documents/development/development-policy.md` §1.0 "承認後の進め方" 9.
-
----
+- Server ports are fixed: stop the process on a configured port rather than using another port, and stop servers after work.
+- Add a new error code to the error code list in the same change.
+- In PowerShell 5.1, `&&`, `||`, heredocs, `[ -f x ]` and `/dev/null` do not work: use `;` with `$LASTEXITCODE`, here-strings, `Test-Path` and `$null`. More: `documents/development/windows-shell.md`.
 
 ## Compact Instructions
 
-When compacting, keep: the user's instructions and answers, verbatim where possible and newest first; decisions and their reasons; unfinished work and the next step; changed files; branches and PRs. After compaction (and after `/clear`), the `context-handoff` hook puts back a record extracted from the transcript by a program, with the path of the full record. Where the summary and that record disagree, follow the record, and read the full record for details and older instructions (`documents/development/harness-hooks.md` "会話の記録の引き継ぎ").
-
----
+When compacting, keep: the user's instructions and answers, verbatim where possible and newest first; decisions and their reasons; unfinished work and the next step; changed files; branches and PRs. After compaction or `/clear`, the `context-handoff` hook puts back a record of the conversation. Where the summary and that record disagree, follow the record.
 <!-- ai-dev-helm:harness:end -->
 
 ## Project Overview
@@ -200,23 +98,29 @@ When compacting, keep: the user's instructions and answers, verbatim where possi
 <!-- ai-dev-helm:skills:start -->
 ## Skills
 
-| Skill | Usage |
-|-------|-------|
-| `server-startup` | Server startup |
-| `branch-workflow` | Branch management |
-| `backend-development` | Backend implementation |
-| `frontend-development` | Frontend implementation |
-| `database-migration` | DB migration |
-| `test-design` | Pre-implementation test design (test oracles) |
-| `lint-scaffolding` | Wire deterministic checks (lint/static analysis) and maintain the coverage map |
-| `quality-check` | Pre-push quality check |
-| `test-recommendation` | Additional tests (mutation / E2E): judge, run automatically or confirm; standalone or via quality-check Step 5 |
-| `worktree-parallel` | Parallel worktree development |
-| `self-improvement` | Optional improvement for recurring process issues |
-| `implementation-report` | PR report generation |
-| `browser-agent` | UI verification |
-| `feature-documentation` | Feature/knowledge documentation |
-| `generate-docs` | CHANGELOG / release notes generation |
+Your tool's own skill list may not show these, so when a row applies, read the file before starting that work. If the link is missing (a new worktree, for example), run `link-skills` (the `worktree-parallel` skill) or read `skills/<same relative path>/SKILL.md` directly.
+
+| When | Read |
+|------|------|
+| Starting work: branch, or integration without a remote | `.claude/skills/project/branch-workflow/SKILL.md` |
+| Before implementing any feature, behavior change or refactor (required) | `.claude/skills/superpowers/brainstorming/SKILL.md` |
+| A multi-step change needs a plan | `.claude/skills/superpowers/writing-plans/SKILL.md` |
+| Before implementing a High / Medium risk change (required; risk levels: quality policy §1) | `.claude/skills/project/test-design/SKILL.md` |
+| Delegating independent tasks | `.claude/skills/superpowers/subagent-driven-development/SKILL.md` |
+| Working in a worktree, or in parallel | `.claude/skills/project/worktree-parallel/SKILL.md` |
+| Backend implementation | `.claude/skills/project/backend-development/SKILL.md` |
+| Frontend implementation | `.claude/skills/project/frontend-development/SKILL.md` |
+| DB migration | `.claude/skills/project/database-migration/SKILL.md` |
+| Starting a server, E2E or browser verification | `.claude/skills/project/server-startup/SKILL.md` |
+| Checking a UI in the browser | `.claude/skills/project/browser-agent/SKILL.md` |
+| Adding or changing a feature: its documentation | `.claude/skills/project/feature-documentation/SKILL.md` |
+| Before anything reaches main (required) | `.claude/skills/project/quality-check/SKILL.md` |
+| Additional tests (mutation / E2E), alone or from quality-check Step 5 | `.claude/skills/project/test-recommendation/SKILL.md` |
+| Writing a PR body | `.claude/skills/project/implementation-report/SKILL.md` |
+| Integrating finished work, cleaning up the branch | `.claude/skills/superpowers/finishing-a-development-branch/SKILL.md` |
+| CHANGELOG or release notes | `.claude/skills/project/generate-docs/SKILL.md` |
+| Wiring lint / static analysis (after init, or when the stack changes) | `.claude/skills/project/lint-scaffolding/SKILL.md` |
+| A process problem keeps recurring (optional) | `.claude/skills/project/self-improvement/SKILL.md` |
 <!-- ai-dev-helm:skills:end -->
 
 ## Common Commands
