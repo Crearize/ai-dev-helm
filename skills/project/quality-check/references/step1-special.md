@@ -16,4 +16,4 @@
 
 ## ハーネスの更新の PR
 
-ハーネスの更新の PR（`upgrade` で配布物を新しい版にした PR）では、レビュー体制の決定（上の起動条件の表）とレビューの対象を、三者マージしたファイル・衝突を直したファイルとブロック（記録の `resolved by hand`）・宣言（`.ai-dev-helm.json`）の変更・補足ファイル（`documents/development/project/`）・記録の `Warnings` に出た、管理ブロックの中で読み替えた製品の行に絞り、照合で「新版と一致」のファイルは見ない（hook の実体も同じ。上の「hook の実体の差分」の除外）。対象が無ければ統合レビュアー 1 体が `--record` の記録と宣言だけを確かめる。`--record` の「宣言で外したものの配布元の変更」の一覧を PR の本文とレビュアーに渡す（`documents/development/harness-upgrade.md`）。完了条件（`upgrade --verify`）は本体の「完了条件」。
+ハーネスの更新の PR（`upgrade` で配布物を新しい版にした PR）では、レビュー体制の決定（[step0-step1.md](step0-step1.md) の起動条件の表）とレビューの対象を、三者マージしたファイル・衝突を直したファイルとブロック（記録の `resolved by hand`）・宣言（`.ai-dev-helm.json`）の変更・補足ファイル（`documents/development/project/`）・記録の `Warnings` に出た、管理ブロックの中で読み替えた製品の行に絞り、照合で「新版と一致」のファイルは見ない（hook の実体も同じ。上の「hook の実体の差分」の除外）。対象が無ければ統合レビュアー 1 体が `--record` の記録と宣言だけを確かめる。`--record` の「宣言で外したものの配布元の変更」の一覧を PR の本文とレビュアーに渡す（`documents/development/harness-upgrade.md`）。完了条件（`upgrade --verify`）は本体の「完了条件」。
