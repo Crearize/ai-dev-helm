@@ -11,8 +11,6 @@ description: Git worktree を使った並列開発時に使用。配置・ポー
 
 同一リポジトリ内で複数の独立タスクを並列に進める際、worktree の配置、ブランチ、ポート、環境ファイル、終了処理を統一する。
 
-SuperPowers の `using-git-worktrees` で分離ワークスペースを確保したうえで、このスキルのプロジェクト固有ルールを適用する。
-
 ---
 
 ## 最重要ルール
@@ -36,13 +34,14 @@ git status --short --untracked-files=no
 git worktree list
 ```
 
-`--untracked-files=no` は、main のチェックアウトで実行したときに、ユーザーの未追跡ファイル（作業中の資料など）の長い一覧を出さないため（前提確認に要るのは追跡ファイルの変更だけ）。
+`--untracked-files=no` は、ユーザーの未追跡ファイルの長い一覧を出さないため（前提確認に要るのは追跡ファイルの変更だけ）。
 
 確認すること:
 
 - 現在のブランチが `main` / `master` ではない、またはこれから新規ブランチを作る
 - 未コミット変更がある場合、その変更が現在のタスクに関係する
 - 既に同じ Issue / ブランチ用の worktree が存在しない
+- 既に worktree の中にいない。`git rev-parse --path-format=absolute --git-dir --git-common-dir` の 2 行が違えば、今いる場所が worktree なので、新しく作らずにそこで作業する
 
 ---
 
@@ -93,6 +92,8 @@ git worktree add "${WORKTREE_PATH}" "${BRANCH_NAME}"
 ```
 
 作成後は対象 worktree に移動し、以降の変更はその中だけで行う。
+
+**手元のコミット**: ツールの機能（`EnterWorktree` など）で作った worktree は、手元の HEAD ではなくリモートの既定ブランチから始まることがある。push していないコミットを前提にする作業では、作る前に `git rev-parse HEAD` を控え、作った後に worktree の中で `git merge-base --is-ancestor <控えた SHA> HEAD` を確かめる。含まなければ `git merge --ff-only <控えた SHA>`、枝分かれしていれば控えた SHA から作り直す。
 
 **スキルのリンク**: `.claude/skills` 等は `.gitignore`（`/.claude/skills` など）で追跡対象外にしているリンクのため、worktree には引き継がれない。作成後に worktree の中で `npx -y @crearize/ai-dev-helm@<version> link-skills` を実行する（`<version>` は `.ai-dev-helm.json` の `version`。導入済みの版に固定する。無いリンクだけを作る。Windows は junction）。リンクが無いと配布スキルが読まれない。`.ai-dev-helm.json` の `skillTargets` で置き先を宣言した木は、置き先を git で追跡している実ディレクトリなので worktree に引き継がれ、`link-skills` は要らない（すべての木を宣言していれば実行しなくてよい）。
 
@@ -204,14 +205,14 @@ Gradle のキャッシュ（`~/.gradle`）は worktree 間で共有されるた�
 
 ```bash
 if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-if [ -f pyproject.toml ]; then poetry install; fi
+if [ -f poetry.lock ] || grep -q '^\[tool\.poetry\]' pyproject.toml 2>/dev/null; then poetry install; fi
 ```
 
 ---
 
 ## Step 5: 並列エージェント運用
 
-2 つ以上の独立タスクを並列化する場合は、`superpowers:dispatching-parallel-agents` と組み合わせて worktree 単位で分離する。
+2 つ以上の独立タスクを並列化する場合は、worktree 単位で分離する（委譲するかどうかは `superpowers:subagent-driven-development` に従う）。
 
 各エージェントへの必須指示:
 
@@ -245,7 +246,7 @@ worktree 内で E2E テスト、ブラウザ検証、開発サーバー起動が
 ## Step 7: 完了・クリーンアップ
 
 マージ / PR 作成 / 破棄の判断は `superpowers:finishing-a-development-branch` スキルに従う。
-PR がマージされた、または作業を破棄する判断をしたら、worktree とブランチを削除する。
+PR がマージされた、または作業を破棄する判断をしたら、下の確認を済ませてから worktree とブランチを削除する。
 
 ```bash
 git worktree remove ".worktrees/<worktree-name>"
@@ -255,7 +256,7 @@ git branch -d "<branch-name>"   # マージ済みを確認してから削除。�
 
 その worktree を作業ディレクトリにしたセッション（Claude Code・Codex など）から消すと、Windows ではフォルダーが使用中のため、登録と中身だけが消えて空のフォルダーが残る（`git worktree list` に出なければ登録は外れている）。空のフォルダーは、そのセッションを終えた後に、メインチェックアウトで起動したセッションか利用者が消す。無理に消さない。
 
-**Windows で削除に失敗する場合**（`node_modules` の長いパスなど）。対象は `.worktrees/<name>` の中だけにする。
+**Windows で削除に失敗する場合**（`node_modules` の長いパスなど）。確認（下）を済ませた後に、対象は `.worktrees/<name>` の中だけにする。
 
 1. `git config core.longpaths true`
 2. 失敗したら、先頭を `\\?\` にした絶対パス（`\\?\<絶対パス>\.worktrees\<name>\node_modules`）で長いパスを消す。Git Bash では `/c` がパスに変換されるため `cmd //c rmdir /s /q "\\?\<絶対パス>\.worktrees\<name>\node_modules"` と書く（PowerShell なら `Remove-Item -LiteralPath "\\?\<絶対パス>\.worktrees\<name>\node_modules" -Recurse -Force`）
@@ -265,11 +266,12 @@ git branch -d "<branch-name>"   # マージ済みを確認してから削除。�
 
 メインチェックアウト直下の `.worktrees/.ports.json` から該当 worktree の割当を削除する。
 
-削除前に必ず確認すること:
+削除前に、起動中のサーバーが無いこと、PR / Issue / ブランチの最終状態、その worktree にしか無いファイルが無いこと（下）を確認する。
 
-- worktree 内に未コミット変更が残っていない
-- 起動中サーバーが残っていない
-- PR / Issue / ブランチの最終状態が明確である
+worktree の中で次を見て分ける: `git status --porcelain -uall`（未コミット・未追跡）と `git status --porcelain -unormal --ignored`（`!!` が ignore 済み。`git worktree remove` は拒まずに消す。フォルダなら、作り直せると分かるもの以外は中も見る）。
+
+- **聞くもの**: 未コミット・未追跡のファイル、`.superpowers/` の残り、worktree の中で変えた設定など、ほかに残っていない ignore 済みのファイル。worktree とブランチをそのまま残し、最後の 1 通に一覧を書いてユーザーに聞く（例外 X3）。返事が無ければ残す。`rm`・`git clean`・`git stash` で先に消すのも `--force` と同じ扱いにする
+- **聞かずに消すもの**: 作り直せるもの（`node_modules`・ビルド結果・skill のリンク・`.quality-check-*`・ミューテーションの出力）、本体からコピーしたままの設定、マージ済みの作業の計画ファイル（`docs/superpowers/plans/`）
 
 ---
 

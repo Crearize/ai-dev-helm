@@ -37,19 +37,13 @@ Full text: `documents/development/development-policy.md` §1.0.
 | Before new feature/change | `superpowers:brainstorming` | Required before implementation: design -> design review -> user approval (Design Gate) |
 | Multi-step implementation planning | `superpowers:writing-plans` | Write plan before touching code |
 | Plan execution | `superpowers:subagent-driven-development` | For independent delegated tasks |
-| Bug / test failure investigation | `superpowers:systematic-debugging` | Debug process before proposing fixes |
 | Test design before implementation (High/Medium risk) | `test-design` | Define test oracles and falsification items before writing code (see quality policy §4) |
-| Testing implementation | `superpowers:test-driven-development` | TDD: test -> implementation order |
-| 2+ independent tasks | `superpowers:dispatching-parallel-agents` | Parallel agents for efficiency |
-| Receiving code review | `superpowers:receiving-code-review` | No blind agreement, technical verification required |
-| Before completion / merge | `superpowers:verification-before-completion` | Evidence-based completion verification |
 | Post-completion integration | `superpowers:finishing-a-development-branch` | Merge/PR/cleanup decisions |
-| Feature isolation needed | `superpowers:using-git-worktrees` | Worktree isolation |
 | Parallel worktree development | `worktree-parallel` | Worktree placement, ports, env setup, cleanup |
 | Recurring process issue or explicit improvement task | `self-improvement` | Optional; not a completion gate |
 
 
-Bundled skills live at `skills/superpowers/<name>/SKILL.md` (Claude: `.claude/skills/superpowers/...`) and are authoritative. If `superpowers:<name>` resolves to an external plugin or returns `Unknown skill`, read the local SKILL.md directly. If the link is missing (a new worktree, for example), run `link-skills` (the `using-git-worktrees` skill) or read `skills/<same relative path>/SKILL.md` directly.
+Bundled skills live at `skills/superpowers/<name>/SKILL.md` (Claude: `.claude/skills/superpowers/...`) and are authoritative. If `superpowers:<name>` resolves to an external plugin or returns `Unknown skill`, read the local SKILL.md directly. If the link is missing (a new worktree, for example), run `link-skills` (the `worktree-parallel` skill) or read `skills/<same relative path>/SKILL.md` directly.
 
 ### Design Confirmation Rules
 
@@ -222,7 +216,6 @@ When compacting, keep: the user's instructions and answers, verbatim where possi
 | `implementation-report` | PR report generation |
 | `browser-agent` | UI verification |
 | `feature-documentation` | Feature/knowledge documentation |
-| `log-design` | Log design check (legal compliance) |
 | `generate-docs` | CHANGELOG / release notes generation |
 <!-- ai-dev-helm:skills:end -->
 

@@ -16,7 +16,7 @@ npm test
 
 ## Development with Claude Code
 
-This project uses the [superpowers](https://github.com/obra/superpowers) skill system. We recommend using **Claude Code** for development, which can leverage the skills defined in `skills/` for structured workflows:
+We recommend using **Claude Code** for development, which can leverage the skills defined in `skills/` for structured workflows. The ones in `skills/superpowers/` came from [superpowers](https://github.com/obra/superpowers) and are no longer synced from it (3.9.0): edit them here like any other skill.
 
 - `/brainstorming` — Explore requirements and design before implementation
 - `/writing-plans` — Create implementation plans before writing code
@@ -37,7 +37,7 @@ This project uses the [superpowers](https://github.com/obra/superpowers) skill s
 
 ## One place for each rule
 
-The review and quality-check rules (severity scale, rounds, verification round, speed mode, deferred review, completion criteria, the hook's complete contract) are written only in the `quality-check` skill (`skills/project/quality-check/SKILL.md` and its `references/`); the numbers live in `shared/documents/quality-policy.md`. The README, the templates and the other documents only name a rule and point at it - do not copy a rule into them. `lib/rule-canon.test.js` checks the canonical markers, the old copies, the links and the skill sizes (a `SKILL.md` under `skills/project/` stays within 15,000 bytes and 500 lines; move details into `references/`). This rule is for this repository only.
+The review and quality-check rules (severity scale, rounds, verification round, speed mode, deferred review, completion criteria, the hook's complete contract) are written only in the `quality-check` skill (`skills/project/quality-check/SKILL.md` and its `references/`); the numbers live in `shared/documents/quality-policy.md`. The README, the templates and the other documents only name a rule and point at it - do not copy a rule into them. `lib/rule-canon.test.js` checks the canonical markers, the old copies, the links and the skill sizes (a `SKILL.md` stays within 15,000 bytes and 500 lines; move details into `references/`). This rule is for this repository only.
 
 ## Versioning Policy
 

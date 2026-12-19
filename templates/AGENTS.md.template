@@ -38,18 +38,12 @@ Full text: `documents/development/development-policy.md` §1.0.
 | Before new feature/change | `.codex/skills/superpowers/brainstorming/SKILL.md` | Required before implementation: design -> design review -> user approval (Design Gate) |
 | Multi-step implementation planning | `.codex/skills/superpowers/writing-plans/SKILL.md` | Plan before code |
 | Plan execution | `.codex/skills/superpowers/subagent-driven-development/SKILL.md` | For independent delegated tasks |
-| Bug / test failure investigation | `.codex/skills/superpowers/systematic-debugging/SKILL.md` | Debug before fix |
 | Test design before implementation (High/Medium risk) | `.codex/skills/project/test-design/SKILL.md` | Test oracles + falsification items before code (quality policy §4) |
-| Testing implementation | `.codex/skills/superpowers/test-driven-development/SKILL.md` | TDD |
-| Receiving code review | `.codex/skills/superpowers/receiving-code-review/SKILL.md` | Verify, not blind agree |
-| Before completion / merge | `.codex/skills/superpowers/verification-before-completion/SKILL.md` | Evidence-based |
 | Post-completion integration | `.codex/skills/superpowers/finishing-a-development-branch/SKILL.md` | Merge/PR/cleanup |
-| 2+ independent tasks | `.codex/skills/superpowers/dispatching-parallel-agents/SKILL.md` | Parallel agents for efficiency |
-| Feature isolation needed | `.codex/skills/superpowers/using-git-worktrees/SKILL.md` | Worktree isolation |
 | Parallel worktree development | `.codex/skills/project/worktree-parallel/SKILL.md` | Worktree placement, ports, env setup, cleanup |
 | Recurring process issue or explicit improvement task | `.codex/skills/project/self-improvement/SKILL.md` | Optional; not a completion gate |
 
-Bundled skills at `.codex/skills/superpowers/<name>/SKILL.md` are authoritative. If a `superpowers:<name>` reference resolves elsewhere or is unknown, read the local SKILL.md directly. If the link is missing (a new worktree, for example), run `link-skills` (the `using-git-worktrees` skill) or read `skills/<same relative path>/SKILL.md` directly.
+Bundled skills at `.codex/skills/superpowers/<name>/SKILL.md` are authoritative. If a `superpowers:<name>` reference resolves elsewhere or is unknown, read the local SKILL.md directly. If the link is missing (a new worktree, for example), run `link-skills` (the `worktree-parallel` skill) or read `skills/<same relative path>/SKILL.md` directly.
 
 ### Design Confirmation Rules
 
@@ -217,7 +211,6 @@ Located under `.codex/skills/`. Confirm discovery in the session's skill catalog
 | PR report generation | `.codex/skills/project/implementation-report/SKILL.md` |
 | UI verification | `.codex/skills/project/browser-agent/SKILL.md` |
 | Feature/knowledge documentation | `.codex/skills/project/feature-documentation/SKILL.md` |
-| Log design review | `.codex/skills/project/log-design/SKILL.md` |
 | CHANGELOG / release notes generation | `.codex/skills/project/generate-docs/SKILL.md` |
 <!-- ai-dev-helm:skills:end -->
 
