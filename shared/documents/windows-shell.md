@@ -1,6 +1,6 @@
 # Windows Shell Rules
 
-Shell pitfalls on Windows. The entry files (`CLAUDE.md` / `AGENTS.md` / `.cursorrules`) keep the six core PowerShell rules; this document holds the rest.
+Shell pitfalls on Windows. The entry files (`CLAUDE.md` / `AGENTS.md` / `.cursorrules`) keep the core PowerShell rules in short form; this document holds the examples and the rest.
 
 ## Control characters and heredocs
 
@@ -17,6 +17,25 @@ Shell pitfalls on Windows. The entry files (`CLAUDE.md` / `AGENTS.md` / `.cursor
 
 ## PowerShell
 
+- Windows PowerShell 5.1 has no `&&` / `||`. Use `;` to run the next command in any case, and `$LASTEXITCODE` to run it only after success:
+
+  ```powershell
+  git add -- <paths>; git commit -m "msg"
+  git fetch; if ($LASTEXITCODE -eq 0) { git status }
+  ```
+
+- There are no bash heredocs (`<<EOF`). Use a here-string:
+
+  ```powershell
+  $body = @'
+  multi-line
+  content
+  '@
+  ```
+
+- There is no bash test syntax (`[ -f file ]`): use `Test-Path` / `if (...)`. There is no `/dev/null`: use `2>$null` or `Out-Null`.
+- Quote paths that contain spaces, and build paths with `Join-Path`.
+- A long one-liner breaks easily (quoting; `?:` needs PowerShell 7+). Write a temporary script file and run that instead.
 - Piping a string to a native command encodes it with `$OutputEncoding`; set `$OutputEncoding = [Text.UTF8Encoding]::new($false)` first when the text is non-ASCII.
 
 ## curl and Python
