@@ -217,6 +217,13 @@ JSON を導入先の外へ保存します。Windows PowerShell 5.1 では `> fil
 - Claude Code に新しいフック `owner-guard.cjs` が入った（`.claude/hooks/` に本体、`.claude/settings.json` の `PreToolUse`（`^AskUserQuestion$`）と `Stop` に登録。harness-runtime.md「質問と作業依頼のガード」）。質問の header に区分（development-policy §1.0「承認後の進め方」9）が無い・`業務` `客先` `範囲` に「（調べたもの: …）」が無い・上限の内の `延長`、最後の応答でのユーザーへの操作の依頼を差し戻す。`upgrade` が本体と登録を足し、`upgrade --verify`・`hook-selftest` が照合する。Codex・Cursor には入らない（Codex の `hooks.json` は変わらないので、信頼のやり直しは要らない）。導入先が `Stop` に独自のフックを登録していても、そのまま残る。
 - どれも全導入先に同じように効く。導入先ごとに選ぶ宣言は無い。導入先の独自の規則・メモリのうち同じ趣旨のもの（「延長は聞かずに」等）は、更新のときにハーネスに寄せて消す。
 
+### 3.9.0 の更新
+
+- 使われていなかった skill 11 個を配布から外した: superpowers の `dispatching-parallel-agents`・`executing-plans`・`receiving-code-review`・`requesting-code-review`・`systematic-debugging`・`test-driven-development`・`using-git-worktrees`・`using-superpowers`・`verification-before-completion`・`writing-skills` と、project の `log-design`。要点は `development-policy.md` §1.0 の 4〜6（テストを先に書く、原因を確かめてから直す）と `worktree-parallel`（worktree の判定、`link-skills`）に残した。
+- `upgrade` は、導入先が変えていないものを、空になったフォルダーごと消す（`skills/` と `skillTargets` の置き先の中だけ）。導入先が変えたファイルは残して一覧に出す（`kept (gone from the release, edited by the product)`）ので、要る内容を補足ファイル（`documents/development/project/`）か製品の文書へ移してから消す。
+- 導入先の独自の参照を直す: ルート規則の製品の節・製品の文書・独自の skill が上の 11 個を指していれば、外すか、残った文書への参照に替える。消えた skill の補足ファイル（`documents/development/project/<名前>.md`）は読まれなくなるので、要る内容を製品の文書へ移して消す。`exclude` の `"part": "log-design"` は残っていても止まらない（不要なので消してよい）。
+- worktree を片付ける前に、その worktree にしか無いファイル（`git worktree remove` が拒まずに消す ignore 済みのファイルを含む）を確かめるようになった（`worktree-parallel` Step 7、`finishing-a-development-branch`）。
+
 ## 計測の範囲
 
 `quality-context --cycle N` は `measurements.json` に生成処理の実測時間と取得時点のファイルハッシュを保存します。並列エージェント時間やタスク全体の時間には換算しません。棚卸し失敗は `inventory_error` に記録し、追加の品質ゲートにしません。
