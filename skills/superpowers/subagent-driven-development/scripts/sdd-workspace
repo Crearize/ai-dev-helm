@@ -77,7 +77,9 @@ base="$root/.superpowers/sdd"
 # ai-dev-helm: an existing plan is where the shell finds it. The text of the path, which does not
 # always say (a link, a Windows form), is only for a deleted plan; it is split on "/".
 if [ -f "$plan" ]; then
-plan_dir=$(CDPATH="" cd -P -- "$(dirname "$plan")" && pwd -P)
+plan_dir=$(dirname "$plan")
+case "$plan_dir" in [A-Za-z]:) plan_dir="$plan_dir/" ;; esac # dirname C:/plan.md is C:
+plan_dir=$(CDPATH="" cd -P -- "$plan_dir" && pwd -P)
 plan_abs="${plan_dir%/}/$(basename "$plan")"
 else
 if command -v cygpath >/dev/null 2>&1; then plan=$(cygpath -u -- "$plan"); fi
