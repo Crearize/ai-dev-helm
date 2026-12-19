@@ -6,7 +6,7 @@ Development policies, standards, and processes for this project.
 
 ### 1.0 設計思想（必読）
 
-本節はハーネスを利用する全プロダクトの前提であり、テンプレート（CLAUDE.md / AGENTS.md / .cursorrules）の Development Philosophy 節はこの要約である。矛盾する場合は本節が正。
+本節はハーネスを利用する全プロダクトの前提であり、テンプレート（CLAUDE.md / AGENTS.md / .cursorrules）の「How Work Proceeds」「When to Ask」の節はこの要約である。矛盾する場合は本節が正。
 
 - 前提: 各種 AI モデル・AI ツール上で動作し、単一モデルに依存しない。品質は構造で担保する。テストは根拠を添えれば信用してよい（ミューテーションはそのための道具で必須ではない）。
 - 1 Issue とブランチ。
@@ -40,7 +40,7 @@ Development policies, standards, and processes for this project.
    | X7 | 状態ファイル・永続台帳・ハーネス設定（上書きキーの重複等）が壊れていて、規則どおりに直せない |
    | X8 | 実装に要るもの（認証情報、有料の外部サービス、アカウント、手作業のログイン等）を AI が自分で用意できない |
 
-   テンプレートの Autonomy「Ask the user only when」の 1（調べても答えが決まらない）と 2（想定外の事態でループする・進めない）は設計の承認前の規定とする。承認後は、1 → 設計の目的に最も沿う案を選んで差異として記録する（設計に無い重要な製品判断で、どの案も設計の目的に沿うと言えないときは X4）、2 → X6。上流スキル（`superpowers:*`）の「ask / discuss with your human partner」も、承認後は「承認済みの設計の範囲で決め、設計と違えたら差異として記録し、最後に報告する」と読み、例外に当たるときだけ止まる。
+   テンプレートの「When to Ask」の、承認前に聞いてよい 2 つ（1: 調べても答えが決まらない、2: 想定外の事態で進めない）は設計の承認前の規定とする。承認後は、1 → 設計の目的に最も沿う案を選んで差異として記録する（設計に無い重要な製品判断で、どの案も設計の目的に沿うと言えないときは X4）、2 → X6。上流スキル（`superpowers:*`）の「ask / discuss with your human partner」も、承認後は「承認済みの設計の範囲で決め、設計と違えたら差異として記録し、最後に報告する」と読み、例外に当たるときだけ止まる。
 
 5. **レビュー上限（quality-check 以外）**: 設計の承認後、計画レビュー（`plan`）などのフェーズが上限に達したら、追加のレビューを求めずに進み、残った指摘と扱いを記録する。ミューテーションの分類検証（`mutation`、上限 1）も、上限なら残りを記録して進む。止まるのは quality-check と制作物の最終品質レビュー（`production`）の打ち切り（X1）と、承認前・X4 の設計レビュー（`requirements` を含む）だけ。
 6. **X4 の手順（止まるのは 1 回）**: 差異の部分の設計を書き、その承認と、要るならレビューの追加の承認を 1 通にまとめて受けてから実装に戻る。X4 に当たったら `documents/development/after-approval-cases.md`「X4 の手順」を読む。
@@ -97,7 +97,7 @@ Development policies, standards, and processes for this project.
 
 | 項目 | 充足箇所 |
 |---|---|
-| 1 Issue とブランチ | `CLAUDE.md`（ルートの規則）Critical Rules Level 0 / 1、quick-checklist |
+| 1 Issue とブランチ | `CLAUDE.md`（ルートの規則）How Work Proceeds の 1、quick-checklist |
 | テストは根拠を添えれば信用 / ミューテーションは必須でない | quality-policy §2（推奨度・範囲で自動実施または確認・非ブロック） |
 | 通過判定は根拠を添える | quality-check スキル「実装 Agent の自己申告を Quality Gate にしない」（脚注参照） |
 
