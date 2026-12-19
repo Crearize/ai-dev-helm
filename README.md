@@ -29,7 +29,6 @@ AI コーディングツール（Claude Code, Cursor, Codex）のための汎用
 - [CLAUDE.md テンプレートの設計](#claudemd-テンプレートの設計)
 - [カスタマイズ方法](#カスタマイズ方法)
 - [技術スタックの追加](#技術スタックの追加)
-- [superpowers 自動同期](#superpowers-自動同期)
 - [FAQ](#faq)
 
 ---
@@ -325,7 +324,7 @@ Select options (space-separated): 1 2 3 4
 
 ### superpowers スキル（開発プロセス）
 
-[superpowers](https://github.com/obra/superpowers) プラグインから抽出した、開発プロセス全体をカバーするスキルです。
+設計から仕上げまでの進め方のスキルです。[superpowers](https://github.com/obra/superpowers)（MIT License、Copyright (c) 2025 Jesse Vincent）を元にしています。3.9.0 で上流との同期をやめ、このリポジトリの文書として管理しています（元の著作権表示は `skills/superpowers/LICENSE`）。
 
 | スキル名 | 概要 | いつ使うか |
 |---------|------|-----------|
@@ -617,14 +616,9 @@ ai-dev-helm/
 │   ├── cursor/README.md
 │   └── codex/README.md
 │
-├── scripts/
-│   ├── transform-skills.sh    # superpowers スキル変換（CI 用）
-│   └── fix-nested-fences.sh   # ネストしたコードフェンスの補正（transform から呼び出し）
-│
 └── .github/workflows/
     ├── test.yml               # OS（ubuntu / windows / macos）× Node の行列テスト
-    ├── publish.yml            # release-please と npm 公開
-    └── sync-superpowers.yml   # superpowers 自動同期ワークフロー
+    └── publish.yml            # release-please と npm 公開
 ```
 
 ---
@@ -935,24 +929,6 @@ stacks/python-django/
 
 `stacks/` ディレクトリに配置するだけで、セットアップが自動的に検出します。
 次回 `ai-dev-helm init` を実行すると、選択肢に表示されます。
-
----
-
-## superpowers 自動同期
-
-`skills/superpowers/` は [superpowers](https://github.com/obra/superpowers) プラグインから抽出したスキルです（抽出元バージョンはリポジトリルートの `.superpowers-version` に記録）。
-
-### 自動同期の仕組み
-
-GitHub Actions ワークフロー（`.github/workflows/sync-superpowers.yml`）が毎日実行され:
-
-1. 現在同期中のバージョン（`.superpowers-version`）を確認
-2. superpowers リポジトリの最新リリースを取得
-3. 新バージョンがあれば、スキルを変換・コピーして PR を自動作成
-
-### 手動で同期する
-
-GitHub の Actions タブから `Sync Superpowers Skills` ワークフローを手動実行できます。
 
 ---
 

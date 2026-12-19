@@ -270,7 +270,7 @@ git branch -d "<branch-name>"   # マージ済みを確認してから削除。�
 
 worktree の中で次を見て分ける: `git status --porcelain -uall`（未コミット・未追跡）と `git status --porcelain -unormal --ignored`（`!!` が ignore 済み。`git worktree remove` は拒まずに消す。フォルダなら、作り直せると分かるもの以外は中も見る）。
 
-- **聞くもの**: 未コミット・未追跡のファイル、`.superpowers/sdd`・`.superpowers/brainstorm` の残り、worktree の中で変えた設定など、ほかに残っていない ignore 済みのファイル。worktree とブランチをそのまま残し、最後の 1 通に一覧を書いてユーザーに聞く（例外 X3）。返事が無ければ残す。`rm`・`git clean`・`git stash` で先に消すのも `--force` と同じ扱いにする
+- **聞くもの**: 未コミット・未追跡のファイル、`.superpowers/` の残り、worktree の中で変えた設定など、ほかに残っていない ignore 済みのファイル。worktree とブランチをそのまま残し、最後の 1 通に一覧を書いてユーザーに聞く（例外 X3）。返事が無ければ残す。`rm`・`git clean`・`git stash` で先に消すのも `--force` と同じ扱いにする
 - **聞かずに消すもの**: 作り直せるもの（`node_modules`・ビルド結果・skill のリンク・`.quality-check-*`・ミューテーションの出力）、本体からコピーしたままの設定、マージ済みの作業の計画ファイル（`docs/superpowers/plans/`）
 
 ---

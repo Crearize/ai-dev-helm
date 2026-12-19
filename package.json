@@ -13,8 +13,7 @@
     "skills/",
     "stacks/",
     "shared/",
-    "configs/",
-    ".superpowers-version"
+    "configs/"
   ],
   "keywords": [
     "claude-code",
