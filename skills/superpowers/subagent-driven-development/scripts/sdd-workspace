@@ -104,6 +104,8 @@ case "$raw_abs" in
   *) [ "${lex_abs#/}" != "$lex_abs" ] || lex_abs="/$lex_abs" ;;
 esac
 
+# ai-dev-helm: keep the "//" of a Windows share, which the join above made one "/".
+if command -v cygpath >/dev/null 2>&1; then case "$raw_abs" in //[!/]*) lex_abs="/$lex_abs" ;; esac; fi
 plan_base=${lex_abs##*/}
 probe=${lex_abs%/*}
 [ -n "$probe" ] || probe="/"
