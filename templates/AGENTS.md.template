@@ -27,7 +27,7 @@ After the approval, use the four classes (§1.0 "承認後の進め方" 10):
 
 - A, do it and report it: work within the approval, review rounds within the limit, free and short additional tests, automatic staging deploys that cannot affect clients or users. Changing settings or writing to a shared environment by hand is X3.
 - B, do it and report it as a safe-side deviation: only when all five conditions in "承認後の進め方" 2 hold. Widening the scope, work in speed mode and deviations no reviewer checked are never B. When in doubt, it is not B.
-- C, ask in the final message, naming what you checked: facts only the owner knows, what clients see or receive, cost, other people's accounts or resources, irreversible operations, a change of scope.
+- C, ask in the final message, naming what you checked: facts only the owner knows, what clients see or receive, cost, other people's accounts or resources, irreversible operations, a change of scope that is not B.
 - D, only the user can do it (MFA, SSO, VPN): prepare everything else, then ask once, marked `[本人の操作]` with the reason. Run every other command yourself.
 
 Stop mid-way only for the exceptions X1-X8 ("承認後の進め方" 4): review limit, release, irreversible operation, a design that cannot reach its goal, a failing E2E, unknown cause, broken state, something you cannot obtain. Two of them cannot be taken back, so their limits are repeated here:
@@ -96,7 +96,7 @@ Choose models for subagents and delegation from the table in `documents/developm
 <!-- ai-dev-helm:skills:start -->
 ## Skills
 
-Your tool's own skill list may not show these, so when a row applies, read the file before starting that work. If the link is missing (a new worktree, for example), run `link-skills` (the `worktree-parallel` skill) or read `skills/<same relative path>/SKILL.md` directly.
+Use these files even where an external plugin has a skill of the same name (`superpowers:brainstorming`, for example). Your tool's own skill list may not show these, so when a row applies, read the file before starting that work. If the link is missing (a new worktree, for example), run `link-skills` (the `worktree-parallel` skill) or read `skills/<same relative path>/SKILL.md` directly.
 
 | When | Read |
 |------|------|
