@@ -53,6 +53,8 @@ if [ $# -ne 1 ]; then
 fi
 
 plan=$1
+# ai-dev-helm: a Windows caller may name the plan with "\"; the path is split on "/" below.
+if command -v cygpath >/dev/null 2>&1; then plan=$(cygpath -u -- "$plan"); fi
 [ ! -e "$plan" ] || [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
 
 slug=$(basename "$plan" .md)

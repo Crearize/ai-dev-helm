@@ -34,7 +34,7 @@ git status --short --untracked-files=no
 git worktree list
 ```
 
-`--untracked-files=no` は、main のチェックアウトで実行したときに、ユーザーの未追跡ファイル（作業中の資料など）の長い一覧を出さないため（前提確認に要るのは追跡ファイルの変更だけ）。
+`--untracked-files=no` は、ユーザーの未追跡ファイルの長い一覧を出さないため（前提確認に要るのは追跡ファイルの変更だけ）。
 
 確認すること:
 
@@ -266,16 +266,12 @@ git branch -d "<branch-name>"   # マージ済みを確認してから削除。�
 
 メインチェックアウト直下の `.worktrees/.ports.json` から該当 worktree の割当を削除する。
 
-削除前に必ず確認すること:
+削除前に、起動中のサーバーが無いこと、PR / Issue / ブランチの最終状態、その worktree にしか無いファイルが無いこと（下）を確認する。
 
-- その worktree にしか無いファイルが残っていない（下）
-- 起動中サーバーが残っていない
-- PR / Issue / ブランチの最終状態が明確である
-
-worktree の中で `git status --porcelain -uall`（未コミット・未追跡）と `git status --porcelain -unormal --ignored`（`!!` の行が ignore 済み。`git worktree remove` は拒まずに消す）を見て、次に分ける。
+worktree の中で次を見て分ける: `git status --porcelain -uall`（未コミット・未追跡）と `git status --porcelain -unormal --ignored`（`!!` が ignore 済み。`git worktree remove` は拒まずに消す。フォルダなら、作り直せると分かるもの以外は中も見る）。
 
 - **聞くもの**: 未コミット・未追跡のファイル、`.superpowers/sdd`・`.superpowers/brainstorm` の残り、worktree の中で変えた設定など、ほかに残っていない ignore 済みのファイル。worktree とブランチをそのまま残し、最後の 1 通に一覧を書いてユーザーに聞く（例外 X3）。返事が無ければ残す。`rm`・`git clean`・`git stash` で先に消すのも `--force` と同じ扱いにする
-- **聞かずに消すもの**: 作り直せるもの（`node_modules`・ビルド結果）、本体からコピーしたままの設定、マージ済みの作業の計画ファイル（`docs/superpowers/plans/`）
+- **聞かずに消すもの**: 作り直せるもの（`node_modules`・ビルド結果・skill のリンク・`.quality-check-*`・ミューテーションの出力）、本体からコピーしたままの設定、マージ済みの作業の計画ファイル（`docs/superpowers/plans/`）
 
 ---
 

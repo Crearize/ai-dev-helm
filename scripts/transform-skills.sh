@@ -93,6 +93,16 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 node "$SCRIPT_DIR/apply-skill-overlays.js" check "$SRC"
 
+# v7.1.0's sdd-workspace splits the plan path on "/" only, so on Windows a plan
+# named with "\" (Resolve-Path in PowerShell prints it so) is not found, or gets
+# a second workspace (#256). One line after its `plan=$1` is added below; stop
+# here, before touching the destination, if upstream no longer has that line.
+SDD_WORKSPACE=subagent-driven-development/scripts/sdd-workspace
+if [ -f "$SRC/$SDD_WORKSPACE" ] && [ "$(tr -d '\r' < "$SRC/$SDD_WORKSPACE" | grep -cxF 'plan=$1')" != 1 ]; then
+    echo "::error::$SDD_WORKSPACE: expected one line 'plan=\$1' to add the Windows path reading after (upstream changed it? see transform-skills.sh)" >&2
+    exit 1
+fi
+
 for skill in "${SKILLS[@]}"; do
     skill_src="$SRC/$skill"
     skill_dest="$DEST/$skill"
@@ -161,6 +171,16 @@ rm -rf "$DEST/subagent-driven-development/references" "$DEST/brainstorming/build
 # patches: each overlay records the hash of the upstream file it was written
 # against, so an upstream change fails loudly and names the file.
 node "$SCRIPT_DIR/apply-skill-overlays.js" apply "$SRC" "$DEST"
+
+# The line for Windows paths (see SDD_WORKSPACE above). cat keeps the file's mode.
+if [ -f "$DEST/$SDD_WORKSPACE" ]; then
+    awk '{ print } { sub(/\r$/, "") } $0 == "plan=$1" {
+        print "# ai-dev-helm: a Windows caller may name the plan with \"\\\"; the path is split on \"/\" below."
+        print "if command -v cygpath >/dev/null 2>&1; then plan=$(cygpath -u -- \"$plan\"); fi"
+    }' "$DEST/$SDD_WORKSPACE" > "$DEST/$SDD_WORKSPACE.helm-tmp"
+    cat "$DEST/$SDD_WORKSPACE.helm-tmp" > "$DEST/$SDD_WORKSPACE"
+    rm -f "$DEST/$SDD_WORKSPACE.helm-tmp"
+fi
 
 # npm ships file modes. Keep every shipped file that starts with a shebang
 # executable, so a script upstream adds as 644 (or whose mode it drops) still
