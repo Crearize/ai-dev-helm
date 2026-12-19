@@ -7,7 +7,7 @@ description: Use when a multi-step change needs explicit sequencing, dependencie
 
 Write the smallest plan that makes the authorized work executable and verifiable. Prefer outcomes and contracts over a script for every keystroke. Do not write the implementation twice in a plan and then ask another model to transcribe it.
 
-For a small change, a short task list is sufficient. For substantial work, save a plan at docs/superpowers/plans/YYYY-MM-DD-topic.md, or the project's preferred location. Plan files there are local working notes: do not commit them, and clean them up after the merge. Include:
+For a small change, a short task list is sufficient. For substantial work, save a plan at docs/superpowers/plans/YYYY-MM-DD-topic.md, or the project's preferred location. Plan files under docs/superpowers/plans/ are local working notes: do not commit them, and clean them up after the merge. Include:
 
 - Goal, scope, and accepted design or requirements.
 - Files or components affected and dependencies between tasks.
