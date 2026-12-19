@@ -20,7 +20,7 @@ AI が行います。オーナーの作業はありません。
 5. `npx -y @crearize/ai-dev-helm@<新版> upgrade --verify` が終了コード 0 になることを確かめる（未導入 0・保留 0）。
 6. 記録の Changes に `.claude/settings.json` が出たら、導入先で `claude doctor` を実行し、出力に `Invalid settings` の節が無い（設定の読み込みの誤りが無い）ことを確かめる。`claude doctor` は対話なしで終わるが、誤りがあっても終了コードは 0 なので、出力で判断する。
 7. `npx -y @crearize/ai-dev-helm@<新版> hook-selftest` が全件通ることを確かめる（hook の判定表に加えて、登録が各 1 回・Codex の登録が呼ぶ実体がある・hook の写しが配布物と一致・スキルの写しが互いに一致。照合した項目は `ok install:` の行で出る。失敗に数えない注意（導入先が書いた fail-open の Codex の gate の登録など）は `WARNING install:` の行で出て、終了コードは変えない）。CLI はマニフェストの版（`.ai-dev-helm.json` の `version`）のものを使う。それより古い CLI（devDependency に入れた古い版など）で流すと、判定表がその CLI の版のもので hook の写しも照合しないので、合格にせず `ACTION REQUIRED` で終了コード 1 になる（3.7.3 から。前は照合を黙って飛ばして合格を出していた）。導入先が独自に CLI の指定（`pnpm exec`・`bunx` で入れた CLI を呼ぶ形など）を書いていれば、この形（`npx -y @crearize/ai-dev-helm@<版>`）に寄せる。新しい CLI で流したときは注記（`NOTE:`）だけが出る。
-8. `.codex/hooks.json` が変わったら、Codex を使う人は、Codex の起動時の確認（Hooks need review）か起動後の `/hooks` で信頼し直す（`harness-runtime.md` の「Codex のフックの信頼」と下の「Codex の信頼」）。
+8. `.codex/hooks.json` が変わったら、Codex を使う人は、Codex の起動時の確認（Hooks need review）か起動後の `/hooks` で信頼し直す（`harness-hooks.md` の「Codex のフックの信頼」と下の「Codex の信頼」）。
 9. quality-check（「ハーネスの更新の PR」の扱い — 下）→ PR → マージ。PR の本文に、`--record` の記録の「宣言で外したものの配布元の変更」の一覧を載せる。
 
 ### 結果の見方
@@ -86,7 +86,7 @@ hook の写しの書き換え・登録の重複や欠け・Codex の gate の fa
 
 宣言には理由が必須です。ハーネスの規則を持つファイル（スキルの本体と references、hook、ルート規則、配布文書の本文など、既定の seed 以外の配布物）は `owned` にも `seed` にもできません（`upgrade` が拒否する）。ルート規則（`CLAUDE.md`・`AGENTS.md`・`.cursorrules`）と専用のマージのファイル（`.claude/settings.json`・`.codex/hooks.json`・`.cursor/hooks.json`・`.codex/config.toml`・`.codex/agents/`・`.gitignore`）は、`exclude` にもできません（ルート規則は管理ブロックの中だけをマージし、外の製品の節には触れないため（3.7.2 から読み替え（`skillTargets`・`reviewBudgetScript`）も当てない）。専用のマージは導入先のキーを残すため）。`skillTargets` と `pending` のパスは導入先の中の相対パスに限ります（`..`・絶対パス・`.git` は拒否する）。導入先の製品の内容は、補足ファイル `documents/development/project/<スキル名>.md` に置きます。配布文書（`documents/development/` の `.md`。スキルの中は補足ファイルを使う）の中に導入先の節を残すときは、`<!-- ai-dev-helm:local:start -->` 〜 `<!-- ai-dev-helm:local:end -->` で囲みます。`upgrade` は区切りの中を三者マージの前に取り出し、マージの後に同じ場所（同じ見出しの節の中で、直前の行と同じ行の同じ番目の後。その行が消えていれば節の末尾、その場所がコードブロックの中になっていれば節の末尾で記録に出る、見出しも消えていればファイルの末尾で記録に出る）へ戻します。照合（`--verify`）は区切りの中を除いて比べます。
 
-local の区切りと導入先の独自の文書（製品の開発の手引きなど）には、配布物（hook・hook の登録・CLI）の挙動を書き写しません。書くのは製品への当てはめ（どのコマンド・パス・ポートを使うか）だけにし、挙動は配布文書（`harness-runtime.md`・`quality-check` の「hook の完全な契約」など）を参照します。書き写すと版が上がるたびに古くなり、`upgrade` は区切りの中と独自の文書を書き換えないので、古くなっても照合では分かりません。
+local の区切りと導入先の独自の文書（製品の開発の手引きなど）には、配布物（hook・hook の登録・CLI）の挙動を書き写しません。書くのは製品への当てはめ（どのコマンド・パス・ポートを使うか）だけにし、挙動は配布文書（`harness-runtime.md`・`harness-hooks.md`・`quality-check` の「hook の完全な契約」など）を参照します。書き写すと版が上がるたびに古くなり、`upgrade` は区切りの中と独自の文書を書き換えないので、古くなっても照合では分かりません。
 
 ## 初回の移行（3.6.0 以前から）
 
@@ -100,7 +100,7 @@ local の区切りと導入先の独自の文書（製品の開発の手引き�
 
 ## Codex の信頼
 
-Codex では、`.codex/hooks.json` のフックを信頼するまで、quality-gate も review-budget も context-handoff も動かない（警告も出ない）。信頼のしかた（起動時の確認か `/hooks`）は `harness-runtime.md` の「Codex のフックの信頼」に従う。`upgrade` は、ゲートと review-budget を呼ぶ登録が既にあれば `.codex/hooks.json` のその登録に触れない（matcher も変えない）。例外は 3.7.2 の quality-gate の登録の 1 件だけで、3.7.1 までに配った文字列のまま（実体が動かせないときに通していたラッパー）なら、同じ場所で実体が動かせないときに拒否するラッパーに置き換える（matcher・timeout・順番は変えない。導入先が書き換えた登録には触れない。3.3.0 のラッパーのまま別の実体を呼ぶもの・配った文字列を書き換えたものは警告に出る — 下）。このため 3.7.2 に上げたら、Codex の利用者は quality-gate の hook を 1 件だけ信頼し直す（`harness-runtime.md` の「Codex の登録ラッパー」）。context-handoff（3.7.1 から。`PreCompact`・`SessionStart`・`Stop`）は、それを呼ぶ登録の無いイベントにだけ、その配列の末尾に足す（既存の登録の中身と順番は変えないので、今のフックの信頼は外れない）。足した 3 件は、利用者が信頼する（信頼するまで context-handoff だけが動かない。MCP の承認には影響しない）。無いときだけ足すので、`hooks.json` が変わったら（matcher・command・timeout・順序）、再び信頼する（`.cjs` の中身だけの更新では信頼は外れない）。信頼は Codex の設定の場所（`CODEX_HOME`）ごとに記録されるので、Codex のアカウント・設定の場所を切り替えたら（orca のアカウントの切り替えなど）、切り替えた先でも信頼する。その端末で Codex を使うなら、`npx @crearize/ai-dev-helm codex-trust --dir <導入先> [--codex-home <設定の場所>]` で、プロジェクトとフックが信頼されているかを読み取りだけで確かめ、終了コード 0 になるまで対応する（Codex を使わない端末では Codex の設定が無く 2 で終わるので、使い始めるときに確かめる）。`tools` に codex が無く、Codex が読む `.codex/hooks.json`（linked worktree では本体側のもの）も無い導入先では、Codex の設定を読まずに `NOT APPLICABLE`（対象外）と出して終了コード 0 で終わる（3.7.0 までは 2）。
+Codex では、`.codex/hooks.json` のフックを信頼するまで、quality-gate も review-budget も context-handoff も動かない（警告も出ない）。信頼のしかた（起動時の確認か `/hooks`）は `harness-hooks.md` の「Codex のフックの信頼」に従う。`upgrade` は、ゲートと review-budget を呼ぶ登録が既にあれば `.codex/hooks.json` のその登録に触れない（matcher も変えない）。例外は 3.7.2 の quality-gate の登録の 1 件だけで、3.7.1 までに配った文字列のまま（実体が動かせないときに通していたラッパー）なら、同じ場所で実体が動かせないときに拒否するラッパーに置き換える（matcher・timeout・順番は変えない。導入先が書き換えた登録には触れない。3.3.0 のラッパーのまま別の実体を呼ぶもの・配った文字列を書き換えたものは警告に出る — 下）。このため 3.7.2 に上げたら、Codex の利用者は quality-gate の hook を 1 件だけ信頼し直す（`harness-hooks.md` の「Codex の登録ラッパー」）。context-handoff（3.7.1 から。`PreCompact`・`SessionStart`・`Stop`）は、それを呼ぶ登録の無いイベントにだけ、その配列の末尾に足す（既存の登録の中身と順番は変えないので、今のフックの信頼は外れない）。足した 3 件は、利用者が信頼する（信頼するまで context-handoff だけが動かない。MCP の承認には影響しない）。無いときだけ足すので、`hooks.json` が変わったら（matcher・command・timeout・順序）、再び信頼する（`.cjs` の中身だけの更新では信頼は外れない）。信頼は Codex の設定の場所（`CODEX_HOME`）ごとに記録されるので、Codex のアカウント・設定の場所を切り替えたら（orca のアカウントの切り替えなど）、切り替えた先でも信頼する。その端末で Codex を使うなら、`npx @crearize/ai-dev-helm codex-trust --dir <導入先> [--codex-home <設定の場所>]` で、プロジェクトとフックが信頼されているかを読み取りだけで確かめ、終了コード 0 になるまで対応する（Codex を使わない端末では Codex の設定が無く 2 で終わるので、使い始めるときに確かめる）。`tools` に codex が無く、Codex が読む `.codex/hooks.json`（linked worktree では本体側のもの）も無い導入先では、Codex の設定を読まずに `NOT APPLICABLE`（対象外）と出して終了コード 0 で終わる（3.7.0 までは 2）。
 
 **登録の位置**: Codex はフックの信頼を登録の位置（イベント・グループの番号・ハンドラーの番号）で記録するので、登録を消す・並べ替えると、それより後ろの登録の信頼も外れる。独自の登録を配布の形に替えるときは、消して `upgrade` に足させずに、同じ位置で command だけを替える。`upgrade` が足す登録（quality-gate・review-budget・context-handoff）は、既存の登録の位置を変えないよう、各イベントの配列の末尾に入る。
 
@@ -168,7 +168,7 @@ JSON を導入先の外へ保存します。Windows PowerShell 5.1 では `> fil
 
 ### 3.5.0 の更新
 
-- `init` の再実行で、`.claude/hooks/context-handoff.cjs` が入り、`.claude/settings.json` の `PreCompact`・`SessionStart`（matcher `compact|clear`）・`SessionEnd`（matcher `clear`）・`Stop` に登録される（既存のユーザーのフックは残る。再実行で重複しない）。コンパクトと `/clear` の前後で会話の記録を保存して戻す（`harness-runtime.md` の「会話の記録の引き継ぎ」）。Codex だけの導入先には何も入らない。
+- `init` の再実行で、`.claude/hooks/context-handoff.cjs` が入り、`.claude/settings.json` の `PreCompact`・`SessionStart`（matcher `compact|clear`）・`SessionEnd`（matcher `clear`）・`Stop` に登録される（既存のユーザーのフックは残る。再実行で重複しない）。コンパクトと `/clear` の前後で会話の記録を保存して戻す（`harness-hooks.md` の「会話の記録の引き継ぎ」）。Codex だけの導入先には何も入らない。
 - テンプレートの CLAUDE.md に「Compact Instructions」の節が増えた。導入先の CLAUDE.md にも同じ節を足す（独自の節が既にあれば、同じ趣旨を残して一つにまとめる）。
 - 全体設定（`~/.claude/settings.json`）にも同じフックを `--scope=global` で入れている環境では、導入先ではプロジェクトの登録だけが動く。
 - 導入先が独自に、コンパクトの前後で記録を残す仕組み（フック・手順）を持っていれば、この仕組みに寄せて消す。
@@ -192,7 +192,7 @@ JSON を導入先の外へ保存します。Windows PowerShell 5.1 では `> fil
 - 各スキルは、導入先の補足ファイル `documents/development/project/<スキル名>.md` があれば、その段で読む。補足ファイルは製品への当てはめだけを持ち、スキルの規則を緩めない（食い違えばスキルが優先する）。導入先がスキルの本体に足した製品の当てはめ（コマンド・パス・ポートなど）は、このファイルへ移す。
 - ゲート制御面に、リポジトリ直下の `.mcp.json` が入った。release-please のリリースの PR の差分は、条件を満たせば免除される（`quality-check`「ハーネスのみ変更の免除」の「リリースの差分の免除」）。
 - hook の拡張点（設計 C3h）: 導入先の独自のゲート・review-budget は `gate.script`・`reviewBudgetScript` で宣言し、制御面・免除・スピードモードの分類に足すパスは `gate.controlPlane`・`gate.exemptDocs`・`gate.harness` に書く（上の表）。hook の写しへのローカルパッチ（パターンを足す・実体を差し替える）は、これに移して消す。`.ai-dev-helm.json` はゲート制御面になったので、マニフェストを変える PR（ハーネスの更新の PR を含む）は免除されない。
-- 導入先のローカルパッチの取り込み（設計 C3i）: quality-gate は `git push --dry-run` / `-n` をゲート対象から外し、同じコマンドの別の行の `git merge` / `git pull` / `git rebase` を、trunk に届く push / merge の前にあれば拒否するようになった。review-budget はロックを最大 2 秒待ち、古さでロックを外さなくなり（自分のロックは名前を変えてから消す）、Codex の `agent_name`・下線区切りの名前・`collaboration` で始まるツール名を読むようになった（配布の Codex の登録では `collaboration` の名前は届かない — `harness-runtime.md`）。同じ趣旨のパッチを hook の写しに当てていた導入先は、`upgrade` で配布物に置き換えて消す。
+- 導入先のローカルパッチの取り込み（設計 C3i）: quality-gate は `git push --dry-run` / `-n` をゲート対象から外し、同じコマンドの別の行の `git merge` / `git pull` / `git rebase` を、trunk に届く push / merge の前にあれば拒否するようになった。review-budget はロックを最大 2 秒待ち、古さでロックを外さなくなり（自分のロックは名前を変えてから消す）、Codex の `agent_name`・下線区切りの名前・`collaboration` で始まるツール名を読むようになった（配布の Codex の登録では `collaboration` の名前は届かない — `harness-hooks.md`）。同じ趣旨のパッチを hook の写しに当てていた導入先は、`upgrade` で配布物に置き換えて消す。
 
 ### 3.7.2 の更新
 
@@ -214,7 +214,7 @@ JSON を導入先の外へ保存します。Windows PowerShell 5.1 では `> fil
 - `npx` で入る推移依存が固定された。実行時の依存（`@iarna/toml`・`yargs` とその依存）を tarball に同梱する（`bundleDependencies`）ので、`package-lock.json` と同じ版が使われる。導入先の操作は要らない。
 - 最後の 1 通の型に「確かめたこと」（「済み・反映した・送った・直した」と書いたものごとの確かめ方。確かめていないものは「確かめていない」）と「残」（この作業で作った Issue・答えをもらっていない質問・足した TODO を突き合わせた数）が入った（development-policy §1.0「承認後の進め方」7）。PR の本文（implementation-report と `.github/PULL_REQUEST_TEMPLATE.md`）にも「確かめたこと」の欄が入った。
 - 客先に出る差分（客先が読む文書・客先や利用者が使う画面・客先に送る文面に触れる差分）は、客先に出る部分にかかるレビューの中の指摘も直す（同じ差分の社内の部分の中は今までどおり記録）。quality-check の Step 1 で AI が差分から決めてレポートの `customer_facing` に記録し（迷ったら客先に出る差分に倒す）、直した中は、修正差分が確認の巡を省けないもの（production コード、スキップ不可の設定・ゲート制御面ファイル）なら確認の巡で照合し、そうでなければ Step 2〜3 を流し直す（中のためだけに上限を超えて巡は足さない）。社内のものは今のまま中を PR の本文に記録する。レポートの指摘の `action` は決まった値（`対応済`・`PR に記録`・`未対応`・`対象外`・`対応不要`）のどれかをそのまま書く（決まった値でない中は、`quality-context` が直したものとして照合し、警告を出す）。導入先が独自にレポートを作る・読む仕組みを持っていれば、この値に合わせる。あわせて、ハーネスの更新の PR で hook の実体が新版と一致するときは、「hook の実体の差分は High・反証型 QA を必ず起動」から外れる（照合で一致のファイルは見ない）。
-- Claude Code に新しいフック `owner-guard.cjs` が入った（`.claude/hooks/` に本体、`.claude/settings.json` の `PreToolUse`（`^AskUserQuestion$`）と `Stop` に登録。harness-runtime.md「質問と作業依頼のガード」）。質問の header に区分（development-policy §1.0「承認後の進め方」9）が無い・`業務` `客先` `範囲` に「（調べたもの: …）」が無い・上限の内の `延長`、最後の応答でのユーザーへの操作の依頼を差し戻す。`upgrade` が本体と登録を足し、`upgrade --verify`・`hook-selftest` が照合する。Codex・Cursor には入らない（Codex の `hooks.json` は変わらないので、信頼のやり直しは要らない）。導入先が `Stop` に独自のフックを登録していても、そのまま残る。
+- Claude Code に新しいフック `owner-guard.cjs` が入った（`.claude/hooks/` に本体、`.claude/settings.json` の `PreToolUse`（`^AskUserQuestion$`）と `Stop` に登録。harness-hooks.md「質問と作業依頼のガード」）。質問の header に区分（development-policy §1.0「承認後の進め方」9）が無い・`業務` `客先` `範囲` に「（調べたもの: …）」が無い・上限の内の `延長`、最後の応答でのユーザーへの操作の依頼を差し戻す。`upgrade` が本体と登録を足し、`upgrade --verify`・`hook-selftest` が照合する。Codex・Cursor には入らない（Codex の `hooks.json` は変わらないので、信頼のやり直しは要らない）。導入先が `Stop` に独自のフックを登録していても、そのまま残る。
 - どれも全導入先に同じように効く。導入先ごとに選ぶ宣言は無い。導入先の独自の規則・メモリのうち同じ趣旨のもの（「延長は聞かずに」等）は、更新のときにハーネスに寄せて消す。
 
 ### 3.9.0 の更新
