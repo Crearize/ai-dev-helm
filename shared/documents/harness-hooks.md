@@ -1,6 +1,6 @@
 # Harness hooks: scope, limits and setup
 
-hook を入れる・調べるとき、hook が動かない・思わぬ止まり方をするときに読む。レビューの予約の手順とモデルの選び方は [harness-runtime.md](harness-runtime.md)、quality-gate が止める形の全部は quality-check の「hook の完全な契約」。
+hook を入れる・調べるとき、hook が動かない・思わぬ止まり方をするとき、会話に秘密を貼ってしまったとき（会話の記録の引き継ぎ）に読む。レビューの予約の手順とモデルの選び方は [harness-runtime.md](harness-runtime.md)、quality-gate が止める形の全部は quality-check の「hook の完全な契約」。
 
 ## 効く範囲と限界
 

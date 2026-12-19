@@ -223,6 +223,7 @@ JSON を導入先の外へ保存します。Windows PowerShell 5.1 では `> fil
 - `upgrade` は、導入先が変えていないものを、空になったフォルダーごと消す（`skills/` と `skillTargets` の置き先の中だけ）。導入先が変えたファイルは残して一覧に出す（`kept (gone from the release, edited by the product)`）ので、要る内容を補足ファイル（`documents/development/project/`）か製品の文書へ移してから消す。
 - 導入先の独自の参照を直す: ルート規則の製品の節・製品の文書・独自の skill が上の 11 個を指していれば、外すか、残った文書への参照に替える。消えた skill の補足ファイル（`documents/development/project/<名前>.md`）は読まれなくなるので、要る内容を製品の文書へ移して消す。`exclude` の `"part": "log-design"` は残っていても止まらない（不要なので消してよい）。
 - worktree を片付ける前に、その worktree にしか無いファイル（`git worktree remove` が拒まずに消す ignore 済みのファイルを含む）を確かめるようになった（`worktree-parallel` Step 7、`finishing-a-development-branch`）。
+- `harness-runtime.md` を、読む場面で分けた。「効く範囲と限界」「会話の記録の引き継ぎ（context-handoff）」「質問と作業依頼のガード（owner-guard）」は `harness-hooks.md`、承認後の特別な場合（X4 の手順・順序 B・スピードモード・リモートなし・本番への反映）は `after-approval-cases.md`。`development-policy.md` §1.0 の番号は変わらない。製品の文書・skill が移った節を `harness-runtime.md` の名前で指していれば、指す先を替える。移った節の中に製品の区切り（`ai-dev-helm:local`）を置いていれば、更新後に末尾へ移るので、`harness-hooks.md` の同じ節へ移す。
 
 ## 計測の範囲
 

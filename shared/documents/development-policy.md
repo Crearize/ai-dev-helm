@@ -48,7 +48,7 @@ Development policies, standards, and processes for this project.
 
    - (B) 確認の対象がある（Step 5 の確認の区分があるとき）: フラグを作らずに PR まで進めて最後の 1 通で聞き、返答の後に同じ PR を仕上げてからマージする。
    - (C) スピードモード: レビューと追加テストを後回しの Issue にし、フラグはスピードモード用のコマンドで作る。
-   - リモートが無い・PR を使わないプロジェクト: push・PR 作成を省き、プロジェクトの統合手順で統合する。
+   - リモートが無い（PR を受けない remote（公開用・デプロイ先・バックアップ）しか無い場合を含む。そこへ feature ブランチを push しない）・PR を使わないプロジェクト: push・PR 作成を省き、プロジェクトの統合手順で統合する。
 
    ```
    完了: <マージ済み / マージ前（設計との差異の最終確認待ち）/ 確認待ち（quality-check は未完了） 等 1 行。PR の URL を添える>
@@ -123,7 +123,7 @@ Before all development and documentation work:
 3. **If on another branch**: Verify it matches the task
 
 ```
-Branch check → Prompt instructions → AI implementation → PR creation → AI review → Human review → Merge
+Branch check → Prompt instructions → Design approval → AI implementation → quality-check (AI review) → PR creation → Merge
 ```
 
 ### 1.3 Configuration File Role
@@ -206,8 +206,7 @@ A project records its shape in `.ai-dev-helm.json` `workflow`: `"issues": "none"
 1. Meaningful commit units
 2. Follow PR template
 3. Automated review (if configured)
-4. Human final review
-5. Merge to main
+4. Merge to main by the AI once quality-check has passed (the user is asked first only where §1.0 says so)
 
 ## 6. API Design (RESTful)
 
