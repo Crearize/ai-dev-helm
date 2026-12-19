@@ -57,22 +57,27 @@ Step 6: レポートデータ保存 + フラグ作成（安全側でない差異
 
 ## 段ごとに読む参照ファイル
 
-| 段 | 読むファイル | 中身 |
-|---|---|---|
-| Step -1 | [references/harness-exemption.md](references/harness-exemption.md) | ハーネスのみ変更の免除、リリースの差分の免除、免除しない差分（ゲートパラメータ・ゲート制御面） |
-| Step 0・1 | [references/step0-step1.md](references/step0-step1.md) | レポート初期化、ドキュメント更新の確認、変更領域、レビュー体制の決定（起動条件の表）、E2E 用ポート、リスクレベル、客先に出る差分か（`customer_facing`）、ハーネスの更新の PR のレビューの対象、ゲートパラメータの上書き |
-| Step 2・3 | [references/step2-step3.md](references/step2-step3.md) | 静的チェックと修正手順、`audit:prod`、テスト、テスト設計メモとの照合、リワードハッキングの分担 |
-| Step 4 | [references/step4-review.md](references/step4-review.md) | 予約、使用モデル、レビューガイド、役割定義、共通コンテキスト（4-0）、統合（4-2）、中断時の再開（4-2.5）、サイクルと `review_mode`（4-3） |
-| Step 4-1 | [references/reviewer-prompts.md](references/reviewer-prompts.md) | レビュアーの指示文の雛形（優先度の基準の写しを含む） |
-| Step 4-4 | [references/report-example.md](references/report-example.md) | `.quality-check-report.json` の例（定義はスキーマ） |
-| Step 5・6 | [references/step5-step6.md](references/step5-step6.md) | 追加テスト、フラグ作成の前の確認（未追跡の確認を含む）、フラグの性質 |
-| push / merge の前、hook に止められたとき | [references/hook-contract.md](references/hook-contract.md) | hook の完全な契約（対象・判定する形・無条件ブロック・通す条件・fail-open・worktree） |
-| フラグの後に main を取り込んだだけのとき | [references/carried-recheck.md](references/carried-recheck.md) | 取り込みの再確認（`--merge-only`） |
-| 指示に「スピード優先」があるとき | [references/speed-mode.md](references/speed-mode.md) | スピード優先モード |
-| 後回しの Issue のレビューを頼まれたとき | [references/deferred-review.md](references/deferred-review.md) | 後回しのレビューの実行 |
-| 終える前 | [references/checklist.md](references/checklist.md) | チェックリスト |
+| 読むとき | 読むファイル |
+|---|---|
+| Step -1（免除の判定） | [references/harness-exemption.md](references/harness-exemption.md) |
+| Step 0・1（領域・体制・リスク・`customer_facing`） | [references/step0-step1.md](references/step0-step1.md) |
+| Step 1 で nextjs-react・E2E のポート・hook の差分・ハーネスの更新の PR に当たる | [references/step1-special.md](references/step1-special.md) |
+| Step 2・3（静的チェック・テスト） | [references/step2-step3.md](references/step2-step3.md) |
+| Step 4（予約・4-0〜4-3） | [references/step4-review.md](references/step4-review.md) |
+| Step 4-1（レビュアーの指示文） | [references/reviewer-prompts.md](references/reviewer-prompts.md) |
+| 高が 1 件でも出た（誤検出と考えるものも）、客先に出る部分の中が出た | [references/step4-fix.md](references/step4-fix.md) |
+| 2 巡目に入る、停滞・構造的停滞・上限 | [references/step4-cycle2.md](references/step4-cycle2.md) |
+| レビュアー・委任先が途中で止まった | [references/step4-resume.md](references/step4-resume.md) |
+| Step 4-4（レポートの例） | [references/report-example.md](references/report-example.md) |
+| Step 5・6 | [references/step5-step6.md](references/step5-step6.md) |
+| 確認待ち、未追跡の確認が OK でない、打ち切り、設計との差異 | [references/step6-exceptions.md](references/step6-exceptions.md) |
+| hook に止められた、単独の push / merge 以外の形を使う | [references/hook-contract.md](references/hook-contract.md) |
+| フラグの後に main を取り込んだだけ | [references/carried-recheck.md](references/carried-recheck.md) |
+| 指示に「スピード優先」がある | [references/speed-mode.md](references/speed-mode.md) |
+| 後回しの Issue のレビューを頼まれた | [references/deferred-review.md](references/deferred-review.md) |
+| 終える前 | [references/checklist.md](references/checklist.md) |
 
-レポートのフィールドの定義は [`_schemas/quality-check-report.schema.md`](../_schemas/quality-check-report.schema.md)、数値（上限・範囲の上限・バジェット）は `documents/development/quality-policy.md` を正とする（**数値は本スキルに置かない**）。
+レポートは report-example の形で書き、迷った欄だけ [`_schemas/quality-check-report.schema.md`](../_schemas/quality-check-report.schema.md) の定義を引く。数値（上限・範囲の上限・バジェット）は `documents/development/quality-policy.md` を正とする（**数値は本スキルに置かない**）。
 
 ## Step 4: 体制レビューの基準
 
@@ -95,7 +100,7 @@ Step 6: レポートデータ保存 + フラグ作成（安全側でない差異
 
 **スピードモード**（「スピード優先モード」節）では次を完了条件とする: Step 2〜3 に残存が無い、Step 4-0 の共通コンテキストを作った、Step 5 の判定を終えて後回しの対象を台帳に記録した、後回しの Issue を作り PR にリンクした、レポートに `mode: "speed"` と `deferred_review` を記録した。
 
-**ハーネスの更新の PR**（`upgrade` で配布物を新しい版にした PR）では、加えて `npx -y @crearize/ai-dev-helm@<.ai-dev-helm.json の version> upgrade --verify` が終了コード 0（未導入 0・保留 0）であることを完了条件とする。レビューの対象は Step 1 で絞る（[references/step0-step1.md](references/step0-step1.md)「ハーネスの更新の PR のレビューの対象」。照合で「新版と一致」のファイルは見ない）。
+**ハーネスの更新の PR**（`upgrade` で配布物を新しい版にした PR）では、加えて `npx -y @crearize/ai-dev-helm@<.ai-dev-helm.json の version> upgrade --verify` が終了コード 0（未導入 0・保留 0）であることを完了条件とする。レビューの対象は Step 1 で絞る（[references/step1-special.md](references/step1-special.md)「ハーネスの更新の PR」。照合で「新版と一致」のファイルは見ない）。
 
 どちらのモードでも、上限到達・停滞で打ち切った場合はユーザー承認（`gate_override`）をもって完了とみなす。完了したとき（確認待ちのときも）は、`documents/development/development-policy.md` §1.0「承認後の進め方」の最後の 1 通で終える。本節が quality-check の完了条件の唯一の定義箇所であり、quality-policy §5.5 等からは本節を参照する。
 
