@@ -53,8 +53,6 @@ if [ $# -ne 1 ]; then
 fi
 
 plan=$1
-# ai-dev-helm: a Windows caller may name the plan with "\"; the path is split on "/" below.
-if command -v cygpath >/dev/null 2>&1; then plan=$(cygpath -u -- "$plan"); fi
 [ ! -e "$plan" ] || [ -f "$plan" ] || { echo "no such plan file: $plan" >&2; exit 2; }
 
 slug=$(basename "$plan" .md)
@@ -76,6 +74,13 @@ base="$root/.superpowers/sdd"
 # repo-relative when the plan lives under the repo root, absolute otherwise.
 # Collapse lexical . and .. segments, then walk up to the deepest existing ancestor
 # so deleted plans under removed subdirectories still resolve their claimed workspace.
+# ai-dev-helm: an existing plan is where the shell finds it. The text of the path, which does not
+# always say (a link, a Windows form), is only for a deleted plan; it is split on "/".
+if [ -f "$plan" ]; then
+plan_dir=$(CDPATH="" cd -P -- "$(dirname "$plan")" && pwd -P)
+plan_abs="${plan_dir%/}/$(basename "$plan")"
+else
+if command -v cygpath >/dev/null 2>&1; then plan=$(cygpath -u -- "$plan"); fi
 case "$plan" in
   /*|[A-Za-z]:/*) raw_abs=$plan ;;
   *) raw_abs="$(pwd -P)/$plan" ;;
@@ -125,6 +130,7 @@ probe_phys=$(CDPATH='' cd -- "$probe" && pwd -P)
 plan_dir="${probe_phys}${tail:+/$tail}"
 [ -n "$plan_dir" ] || plan_dir="/"
 plan_abs="$plan_dir/$plan_base"
+fi # ai-dev-helm: the end of the deleted plan
 case "$plan_abs" in
   "$root"/*) plan_id=${plan_abs#"$root"/} ;;
   *)         plan_id=$plan_abs ;;

@@ -93,18 +93,19 @@ fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 node "$SCRIPT_DIR/apply-skill-overlays.js" check "$SRC"
 
-# v7.1.0's sdd-workspace takes the plan path apart on "/" and puts it together
-# again, which loses two Windows forms 3.8.0 read (#256): a plan named with "\"
-# (Resolve-Path in PowerShell prints it so) is not found or gets a second
-# workspace, and the leading "//" of a share becomes "/", so no plan in a
-# repository on a share is found. One line is added below after each of these
-# two; stop here, before touching the destination, if upstream changed either.
+# v7.1.0's sdd-workspace works out where the plan is from the text of its path,
+# so that a deleted plan still finds its workspace. Doing so for a plan that
+# exists too, it lost forms 3.8.0 read (#256): "\" (Resolve-Path in PowerShell
+# prints it so), a Windows share, a ".." behind a link. The lines added below
+# ask the shell where an existing plan is, as 3.8.0 did, and leave the text to
+# deleted plans. They go at these lines; stop here, before touching the
+# destination, if upstream changed one.
 SDD_WORKSPACE=subagent-driven-development/scripts/sdd-workspace
-SDD_ANCHORS=('plan=$1' 'plan_base=${lex_abs##*/}')
+SDD_ANCHORS=('case "$plan" in' 'plan_base=${lex_abs##*/}' 'plan_abs="$plan_dir/$plan_base"')
 if [ -f "$SRC/$SDD_WORKSPACE" ]; then
     for anchor in "${SDD_ANCHORS[@]}"; do
         if [ "$(tr -d '\r' < "$SRC/$SDD_WORKSPACE" | grep -cxF -- "$anchor")" != 1 ]; then
-            echo "::error::$SDD_WORKSPACE: expected one line '$anchor' to add the Windows path reading at (upstream changed it? see transform-skills.sh)" >&2
+            echo "::error::$SDD_WORKSPACE: expected one line '$anchor' to add the reading of plan paths at (upstream changed it? see transform-skills.sh)" >&2
             exit 1
         fi
     done
@@ -179,18 +180,25 @@ rm -rf "$DEST/subagent-driven-development/references" "$DEST/brainstorming/build
 # against, so an upstream change fails loudly and names the file.
 node "$SCRIPT_DIR/apply-skill-overlays.js" apply "$SRC" "$DEST"
 
-# The lines for Windows paths (see SDD_WORKSPACE above). cat keeps the file's mode.
+# The lines that read plan paths (see SDD_WORKSPACE above). cat keeps the file's mode.
 if [ -f "$DEST/$SDD_WORKSPACE" ]; then
     awk '{ line = $0; sub(/\r$/, "", line) }
+    line == "case \"$plan\" in" {
+        print "# ai-dev-helm: an existing plan is where the shell finds it. The text of the path, which does not"
+        print "# always say (a link, a Windows form), is only for a deleted plan; it is split on \"/\"."
+        print "if [ -f \"$plan\" ]; then"
+        print "plan_dir=$(CDPATH=\"\" cd -P -- \"$(dirname \"$plan\")\" && pwd -P)"
+        print "plan_abs=\"${plan_dir%/}/$(basename \"$plan\")\""
+        print "else"
+        print "if command -v cygpath >/dev/null 2>&1; then plan=$(cygpath -u -- \"$plan\"); fi"
+    }
     line == "plan_base=${lex_abs##*/}" {
         print "# ai-dev-helm: keep the \"//\" of a Windows share, which the join above made one \"/\"."
         print "if command -v cygpath >/dev/null 2>&1; then case \"$raw_abs\" in //[!/]*) lex_abs=\"/$lex_abs\" ;; esac; fi"
     }
     { print }
-    line == "plan=$1" {
-        print "# ai-dev-helm: a Windows caller may name the plan with \"\\\"; the path is split on \"/\" below."
-        print "if command -v cygpath >/dev/null 2>&1; then plan=$(cygpath -u -- \"$plan\"); fi"
-    }' "$DEST/$SDD_WORKSPACE" > "$DEST/$SDD_WORKSPACE.helm-tmp"
+    line == "plan_abs=\"$plan_dir/$plan_base\"" { print "fi # ai-dev-helm: the end of the deleted plan" }
+    ' "$DEST/$SDD_WORKSPACE" > "$DEST/$SDD_WORKSPACE.helm-tmp"
     cat "$DEST/$SDD_WORKSPACE.helm-tmp" > "$DEST/$SDD_WORKSPACE"
     rm -f "$DEST/$SDD_WORKSPACE.helm-tmp"
 fi
