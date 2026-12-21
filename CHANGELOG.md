@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.10.0](https://github.com/Crearize/ai-dev-helm/compare/v3.9.0...v3.10.0) (2026-12-21)
+
+
+### Added
+
+* **harness:** verify review reservations, questions and runtime adoption ([#263](https://github.com/Crearize/ai-dev-helm/issues/263)) ([#264](https://github.com/Crearize/ai-dev-helm/issues/264)) ([cddafb8](https://github.com/Crearize/ai-dev-helm/commit/cddafb83faa809c9bca874268e376cd7dd6a7bcf))
+
 ## [3.9.0](https://github.com/Crearize/ai-dev-helm/compare/v3.8.0...v3.9.0) (2026-12-19)
 
 
