@@ -58,7 +58,7 @@ The `quality-check` skill holds the rules and `documents/development/quality-pol
 
 ## Agents and Models
 
-Choose models for subagents and delegation from the table in `documents/development/harness-runtime.md`: Sol 6.2 / Sonnet 5.6 medium for planned implementation, Astra 6.3 / Opus 5.6 high for design and final review, Astra 6.3 / Fable 5.2 xhigh for high-impact decisions and reviews. Report unavailable settings. Never silently downgrade. This does not apply to model IDs that product code calls; do not rewrite those. Stay within a budget the user set (needing more is X4).
+Choose models for subagents and delegation from the table in `documents/development/harness-runtime.md`: Sol 6.2 / Sonnet 5.6 medium for planned implementation, Astra 6.3 / Opus 5.6 xhigh for design, planning, document review and final review, Astra 6.3 / Fable 5.2 xhigh for high-impact decisions and reviews. Report unavailable settings. Never silently downgrade. This does not apply to model IDs that product code calls; do not rewrite those. Stay within a budget the user set (needing more is X4).
 
 ## Environment
 

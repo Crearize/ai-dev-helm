@@ -3,7 +3,7 @@
 # Docs: https://developers.openai.com/codex/config-basic
 
 model = "gpt-6.3-astra"
-model_reasoning_effort = "high"
+model_reasoning_effort = "xhigh"
 
 # Default policy: prompt only when needed
 approval_policy = "on-request"

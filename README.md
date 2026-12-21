@@ -420,7 +420,7 @@ Step 4 では、変更内容で決まる体制（統合レビュアー・反証�
 |---|---|---|---|
 | 探索 | Sol 6.2 | Sonnet 5.6 | low |
 | 設計済みの実装 | Sol 6.2 | Sonnet 5.6 | medium |
-| 設計・文書レビュー・最終品質レビュー | Astra 6.3 | Opus 5.6 | high |
+| 設計・文書レビュー・最終品質レビュー | Astra 6.3 | Opus 5.6 | xhigh |
 | ハーネス・権限・移行等の重要な判断とレビュー | Astra 6.3 | Fable 5.2 | xhigh |
 | 上記で解けない難所のみ | Astra 6.3 | Fable 5.2 | max |
 
@@ -498,7 +498,7 @@ Codex には `.codex/agents/helm-*.toml`（designer / doc-reviewer / implementer
 
 - **破壊的コマンドのブロック**: プロジェクトレベルと同じブロックリスト
 - **モデル設定**: `opus`（Claude Code 2.1.354 以降で Opus 5.6 への解決を確認）
-- **Effort Level**: `high`（環境変数で `max` も設定）
+- **Effort Level**: Opus 5.6 と Fable 5.2 の `modelSettings` は `xhigh`。旧環境変数 `CLAUDE_CODE_EFFORT_LEVEL` が残っていると担当別の指定より優先されます。
 - **思考モード**: 常時有効（`alwaysThinkingEnabled: true`）
 
 **マージ時の安全策:**
@@ -533,7 +533,7 @@ Cursor はコードベースでの設定が困難なため、推奨ルールを�
 `CODEX_HOME` が指定されていればその配下、なければ `~/.codex/config.toml` に以下を安全にマージします（TOML フォーマット）。
 
 - **モデル**: `gpt-6.3-astra`（既存設定は保持、`--upgrade-model` で強制上書き）
-- **推論レベル**: `model_reasoning_effort = "high"`
+- **推論レベル**: `model_reasoning_effort = "xhigh"`
 - **承認ポリシー**: `approval_policy = "on-request"`
 - **サンドボックス**: `sandbox_mode = "read-only"`（プロジェクトごとに `workspace-write` 等へ昇格可能）
 - **サブエージェント既定**: `gpt-6.2-sol` / `medium`（既存値は保持。旧既定値 `gpt-5.6-terra` / `gpt-6.1-sol` のままなら更新）

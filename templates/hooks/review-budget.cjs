@@ -34,7 +34,6 @@ const FULL_ROUND_PHASES = ['quality', 'production'];
 // waits up to 2 s for its owner instead of failing at once. Only EEXIST is waited on; a lock is never deleted.
 const LOCK_WAIT_MS = 2000;
 const KEEP_ENTRIES = 500; // receipts / agents kept per branch state
-const TOKEN = /^HELM_REVIEW:([a-f0-9]{32}):([a-z-]+)[ \t]*(?:\r?\n|$)/; // first line of the prompt/message only
 // The installer imports these exact names. A tool in another namespace is not a review hook.
 const CODEX_ACTIONS = ['spawn_agent', 'followup_task', 'send_message', 'send_input', 'resume_agent'];
 const LEGACY_TOOLS = ['Agent', 'Task', ...CODEX_ACTIONS];
@@ -44,7 +43,15 @@ const CODEX_REVIEW_TOOLS = Object.freeze([...LEGACY_TOOLS,
 // Keep this predicate self-contained. Codex also uses it if the checkout lacks this hook.
 // Names include roles like falsification-qa and underscored Codex task names.
 // Descriptions that fix review findings or work on review-named artifacts do not start a review.
-function namesReview(names, text) {
+function reviewSignals(tool, input, codex) {
+  const TOKEN = /^HELM_REVIEW:([a-f0-9]{32}):([a-z-]+)[ \t]*(?:\r?\n|$)/;
+  const target = [input.target, input.id, input.agent_id, input.resume, input.to, codex && tool !== 'spawn_agent' && input.task_name]
+    .find((s) => typeof s === 'string' && s);
+  if (tool === 'send_message' && target === '/root') return {};
+  const fields = [input.prompt, input.message].filter((x) => typeof x === 'string');
+  const markers = fields.map((text) => TOKEN.exec(text)).filter(Boolean).map((m) => ({ token: m[1], role: m[2] }));
+  const names = [input.task_name, input.agent_name, input.subagent_type, input.agent_type, input.name, target]
+    .filter((x) => typeof x === 'string');
   const REVIEW_ROLE_NAME = /(?:^|[\s_/:.-])(?:falsification-qa|security-engineer|requirements-analyst|performance-engineer)(?:$|[\s_/:.-])/i;
   const REVIEW_WORD = /\breview(?:er|ers|ing)?\b|[a-z]Review(?:er)?\b|レビュ[ーア]/;
   const REVIEW_ARTIFACT = /^(?:review(?:[-_]|(?=[A-Z]))(?:budget|feature|hook|tool|ui|page|screen|logic|module|service|api|settings)|review\s+(?:fix(?:es)?|follow-?ups?|comments?|findings?|feedback)\b|レビュー(?:[\s_-]?(?:機能|基盤|予算|フック|画面|ツール|ロジック|設定|コメント|結果)|の?[\s_-]?(?:指摘|対応|反映|修正)))/i;
@@ -62,7 +69,8 @@ function namesReview(names, text) {
     const rest = d.replace(/^(?:(?:code|design|plan|requirements|verification|visual|integrated|quality)[ -]|(?:コード|設計|計画|要件|検証|デザイン|統合|品質))/i, '');
     return (REVIEW_START.test(d) && !REVIEW_ARTIFACT.test(rest)) || REVIEW_END.test(d);
   }
-  return names.some(isReviewName) || isReviewDescription(text);
+  const named = names.some(isReviewName) || isReviewDescription(input.description);
+  return { target, names, named, fields, markers };
 }
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 // The highest limit a phase may hold: REVIEW_LIMIT for quality and production, OTHER_MAX_LIMIT otherwise.
@@ -70,7 +78,7 @@ const maxLimit = (phase) => (own(REVIEW_LIMIT, phase) ? REVIEW_LIMIT[phase] : OT
 const digest = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
 function git(cwd, ...args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }).replace(/\r?\n$/, '');
+  return execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }).replace(/\n$/, '');
 }
 
 const commonDir = (cwd) => fs.realpathSync(path.resolve(cwd, git(cwd, 'rev-parse', '--git-common-dir')));
@@ -442,18 +450,12 @@ function request(payload) {
   const codex = CODEX_ACTIONS.includes(tool);
   const input = payload.tool_input || {};
   const spawn = tool === 'spawn_agent';
-  const target = [input.target, input.id, input.agent_id, input.resume, input.to, codex && !spawn && input.task_name]
-    .find((s) => typeof s === 'string' && s);
-  if (tool === 'send_message' && target === '/root') return {}; // child reporting to the parent
+  const { target, names, named, fields, markers } = reviewSignals(tool, input, codex);
+  if (!markers) return {};
   const targetName = codex && !spawn && target?.split('/').at(-1);
   const previous = parseTicket(targetName);
   const ticket = spawn && parseTicket(input.task_name);
-  const fields = [input.prompt, input.message].filter((x) => typeof x === 'string');
-  const markers = fields.map((text) => TOKEN.exec(text)).filter(Boolean).map((m) => ({ token: m[1], role: m[2] }));
   const marker = ticket || markers[0];
-  const names = [input.task_name, input.agent_name, input.subagent_type, input.agent_type, input.name, target]
-    .filter((x) => typeof x === 'string');
-  const named = namesReview(names, input.description);
   const misplaced = !markers.length && fields.some((text) => text.includes('HELM_REVIEW:'));
   const conflict = (spawn && /^helm_review_/.test(input.task_name) && !ticket) ||
     (targetName && /^helm_review_/.test(targetName) && !previous) ||
@@ -700,5 +702,5 @@ function main() {
 }
 
 module.exports = { beginRound, extendLimit, retakeRound, runCommand, checkReview, recordAgent, status, main,
-  CODEX_REVIEW_TOOLS, CLAUDE_REVIEW_TOOLS, namesReview, tickets };
+  CODEX_REVIEW_TOOLS, CLAUDE_REVIEW_TOOLS, reviewSignals, tickets };
 if (require.main === module) main();

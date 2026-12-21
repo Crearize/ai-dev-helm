@@ -137,7 +137,8 @@ function extensionTarget(label, question) {
 
 const digest = (ref) => crypto.createHash('sha256').update(ref).digest('hex');
 function git(cwd, ...args) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }).trimEnd();
+  const output = execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
+  return output.endsWith('\n') ? output.slice(0, -1) : output;
 }
 const commonDir = (cwd) => fs.realpathSync(path.resolve(cwd, git(cwd, 'rev-parse', '--git-common-dir')));
 
@@ -288,6 +289,13 @@ function failedToolResult(result) {
     || ['error', 'failed'].includes(result?.status) || Boolean(result?.error);
 }
 
+function failedCodexOutput(value) {
+  const output = parsed(value);
+  if (!Array.isArray(output)) return failedToolResult(output);
+  return output.some((block) => block?.type === 'input_text' && typeof block.text === 'string'
+    && failedToolResult(parsed(block.text)));
+}
+
 // 同じ会話の末尾だけで照合する。最後のツール使用より前の途中報告を最終文に混ぜない。
 // ツールの結果と質問への回答を越えて、そのターンで先に聞いた問いも読む。
 function lastTurn(file) {
@@ -329,7 +337,7 @@ function lastTurn(file) {
           remember(parsed(message.arguments ?? message.input)?.questions);
         }
       } else if ((message.type === 'function_call_output' || message.type === 'custom_tool_call_output')
-        && typeof message.call_id === 'string' && (failedToolResult(message) || failedToolResult(parsed(message.output)))) {
+        && typeof message.call_id === 'string' && (failedToolResult(message) || failedCodexOutput(message.output))) {
         failedCalls.add(message.call_id);
       }
       continue;

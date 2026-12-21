@@ -31,13 +31,22 @@ Claude Code は 2.1.354 以降で `opus` / `sonnet` が 5.6 を指すことを�
 | 探索・資料収集 | `gpt-6.2-sol` | Sonnet 5.6 | low | `helm-explorer` |
 | 設計済みの実装・テスト | `gpt-6.2-sol` | Sonnet 5.6 | medium | `helm-implementer` |
 | 見た目・編集の判断を伴う制作 | `gpt-6.2-sol` | Opus 5.6 | high | `helm-visual-producer` |
-| 設計・計画・文書レビュー | `gpt-6.3-astra` | Opus 5.6 | high | `helm-designer` / `helm-doc-reviewer` |
-| 最終品質・制作物のレビュー | `gpt-6.3-astra` | Opus 5.6 | high | `helm-reviewer` |
+| 設計・計画・文書レビュー | `gpt-6.3-astra` | Opus 5.6 | xhigh | `helm-designer` / `helm-doc-reviewer` |
+| 最終品質・制作物のレビュー | `gpt-6.3-astra` | Opus 5.6 | xhigh | `helm-reviewer` |
 | ハーネス、権限、移行等の重要な判断とレビュー | `gpt-6.3-astra` | Fable 5.2 | xhigh | モデルと effort を直接指定 |
 | 重要な判断で反例や矛盾が解決しない箇所だけ | `gpt-6.3-astra` | Fable 5.2 | max | 同上。解決したら通常に戻す |
 
 この表は運用上の推奨値で、ベンダー間で同じ effort に同等の性能や価格を仮定しない。モデル単価や利用環境は [Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra)、[Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)、[Claude のモデル設定](https://code.claude.com/docs/en/model-config) と [effort](https://platform.claude.com/docs/en/build-with-claude/effort) を確認する。
 
+**Codex でのみ検討する任意のモード**。固定の推論量は `max` まで。下のモードへ自動的に切り替えない。利用可能なモデルとモードをその場で確認し、既存の時間・費用・委譲・レビュー回数・承認の範囲を守る。Claude に同名の設定を渡さない。
+
+- `ultra`（ウルトラ）は最大の推論と自動分担を組み合わせる。独立した複数の調査を分担でき、再委任が許される場合に限る。独立レビューの担当枠には使わない。
+- `persistent`（持続）は Astra で再現と検証に長時間かかる課題で、到達条件と作業時間の上限を決めて使う。単純な待機には使わない。[Astra の説明](https://openai.com/index/introducing-gpt-6-3-astra/)を参照。
+
+**設定と確認**
+
+- 通常設計と最終レビューは主担当が直接行うときも `xhigh`。設計では前提と対象ファイルを、レビューでは指摘の根拠と実際の検査結果を照合する。
+- Claude Code では `modelSettings` で Opus 5.6 と Fable 5.2 の既定を `xhigh` にし、非フォークの委譲ごとに表のモデルと `effort` を指定する。旧設定などの `CLAUDE_CODE_EFFORT_LEVEL` はこの指定にも優先するため、固定が残っていれば影響を報告する。[モデル設定](https://code.claude.com/docs/en/model-config) と [委譲時の優先順位](https://code.claude.com/docs/en/sub-agents) を参照。
 - 指定する版・effort の片方でも使えない、または選択結果が確認できないときは、見つからない項目と影響を報告する。下位モデルへの自動切替や、固定 high の役割を xhigh で実行済みと扱うことは禁止する。
 - 起動時に利用可能モデルの一覧を確認する。表のモデルが未提供なら、黙って他モデルへ変更せず制約と代替案を報告する。品質レビュー・設計を下位の設定へ落とさない。
 - 実際のツール定義を正とする。`spawn_agent` が `reasoning_effort` を受ける環境ではその名前を使う。設定 TOML のキーは `model_reasoning_effort`。`model` と effort の両方を指定する。
