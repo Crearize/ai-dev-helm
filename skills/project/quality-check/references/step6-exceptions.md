@@ -8,11 +8,12 @@
 
 ## 未追跡の確認が OK でないとき
 
+- 初回フラグ前の rebase などでレビュー時の HEAD が祖先でなくなった場合、[取り込みの再確認](carried-recheck.md) の条件に合うなら、元の記録を使って `--reviewed-merge-only` と必要な再検査を行う。基準が再度進んだ、履歴をもう一度変更した、受領記録・Step 5 の追加分を照合できないなど、再確認が成立しなければ通常の確認に戻る。古い記録やフラグを手直しして通さない。
 - 最後の行が `untracked-check: NG` なら、フラグを作らない。出た名前ごとに、変更に属するかを確かめる
   - 属するなら、共通コンテキストを新しいサイクルで作り直してレビューをやり直す（レビューされていないため）
   - 属さない（ユーザーのファイル等）なら、ファイルは消さない。中身は feature の履歴に残り、push すればリモートに上がるので、変更から外す。外したら、もう一度この確認をする
     - まだコミットしていない（ステージしただけ）なら、`git rm --cached -- <名前>` だけでよい
-    - まだ push していない直前のコミットに入っているなら、`git rm --cached -- <名前…>` → `git commit --amend --no-edit`。そのコミットが NG に出たファイル（ユーザーのファイル）だけなら（amend は空のコミットになって失敗する）、`git reset --soft HEAD~1` → `git rm --cached -- <名前…>`。push 済みかは、そのコミットが `git log --oneline "@{upstream}..HEAD"` に出るか（upstream が無ければ未 push）で確かめる（引用符は PowerShell 5.1 のため）
+    - まだ push していない直前のコミットに入っているなら、`git rm --cached -- <名前…>` → `git commit --amend --no-edit`。そのコミットが NG に出たファイル（ユーザーのファイル）だけなら（amend は空のコミットになって失敗する）、`git reset --soft HEAD~1` → `git rm --cached -- <名前…>`。push 済みかは、そのコミットが `git log --oneline "@{upstream}..HEAD"` に出るか（upstream が無ければ未 push）で確かめる
     - それより前のコミットに入っている、またはすでに push している場合は、名前を示して止まる（例外 X3）
   - どちらか判断できなければ、名前を示して止まり、オーナーに確かめる（ユーザーのファイルを変更に入れる・外す判断のため。例外 X3）
 - 出力が `untracked-check:` で始まらなければ、判定ではない（meta.json が読めない・古い形式、`--check-untracked` を知らない古い CLI 等）。`--out` と CLI の版を直し（`npx -y @crearize/ai-dev-helm@<.ai-dev-helm.json の version> quality-context …`）、実行し直す。そのサイクルの meta.json が無い・古いために context を作り直すなら、新しいサイクルとして作り直し、レビューもやり直す（同じサイクルを作り直すと、レビュー時の未追跡の一覧が失われ、確認を素通りする）

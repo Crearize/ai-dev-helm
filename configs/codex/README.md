@@ -76,9 +76,9 @@ Run `npx @crearize/ai-dev-helm personal` and pick option `3) Codex global settin
 - Merges `~/.codex/config.toml` with safe defaults:
   - `approval_policy = "on-request"`
   - `sandbox_mode = "read-only"`
-  - `model = "gpt-6.1-sol"` (existing value preserved unless upgraded)
+  - `model = "gpt-6.3-astra"` (existing value preserved unless upgraded)
 - Installs managed safety rules in `.codex/rules/ai-dev-helm-safety.rules` using Codex's supported `prefix_rule(... decision = "forbidden")` format. Direct-prefix coverage includes common recursive `rm` forms targeting `/`, literal `~`, or `.`, `git reset --hard`, forced `git clean`, conventional force pushes to `origin` main/master, `docker system prune`, and package publishing. This is not equivalent to the old regex policy: expanded home paths, other remotes/refspecs, unlisted flag spellings/orderings, shell indirection and alternate tools require additional user rules. Inspect the installed rules before relying on their coverage.
-- Installs six project-local role agents with explicit routing: designer, doc-reviewer and visual-producer (visual/editorial production) use GPT-6.1 Sol/high, implementer uses GPT-6.1 Sol/medium, explorer uses GPT-6.1 Sol/low, and the final quality reviewer (including design review of produced visuals) uses GPT-6 Astra/high. GPT-6 Luna is not used. Role files left unmodified from an earlier release, and the former default subagent model `gpt-5.6-terra`, are upgraded; customized model and permission choices remain unchanged.
+- Installs six project-local roles. The designer, document reviewer and final reviewer use GPT-6.3 Astra with `xhigh` effort. The explorer, implementer and visual producer use GPT-6.2 Sol with `low`, `medium` and `high` respectively. Unmodified earlier roles and the former `gpt-5.6-terra` and `gpt-6.1-sol` subagent defaults are upgraded. Custom choices are preserved.
 - The former TOML `[[rules]]` schema is unsupported by current Codex. Exact legacy ai-dev-helm rules can be migrated to the supported mechanism; unknown user rules are retained with a warning for manual migration.
 - Existing settings are preserved; updates create timestamped backups before writing.
 - Use `--upgrade-model` to force-overwrite the `model` field with the template value.

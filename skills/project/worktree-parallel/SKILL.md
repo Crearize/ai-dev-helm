@@ -7,6 +7,8 @@ description: Git worktree を使った並列開発時に使用。配置・ポー
 
 導入先の補足ファイル `documents/development/project/worktree-parallel.md` があれば、その段で読む。補足ファイルは製品への当てはめ（コマンド・パス・ポート等）だけを持ち、本スキルの規則を緩めない。食い違えば本スキルが優先する。
 
+worktree の作成・管理にはチェックアウトを管理する環境の Git を使う。コマンド例は Bash で示す。
+
 ## 目的
 
 同一リポジトリ内で複数の独立タスクを並列に進める際、worktree の配置、ブランチ、ポート、環境ファイル、終了処理を統一する。
@@ -49,16 +51,9 @@ git worktree list
 
 `.worktrees/` は必ず Git 追跡対象外にする。
 
-**bash:**
 ```bash
 # パスは末尾スラッシュ付きで指定すること（ディレクトリ未作成でも正しく判定するため）
 git check-ignore -q .worktrees/ || echo ".worktrees/" >> .gitignore
-```
-
-**PowerShell:**
-```powershell
-git check-ignore -q .worktrees/
-if ($LASTEXITCODE -ne 0) { Add-Content -Path .gitignore -Value ".worktrees/" }
 ```
 
 `.gitignore` を変更した場合は、worktree 作成前にその変更をコミット対象として扱う。未追跡の worktree 内容が誤ってコミットされないことを最優先する。
@@ -67,22 +62,12 @@ if ($LASTEXITCODE -ne 0) { Add-Content -Path .gitignore -Value ".worktrees/" }
 
 ## Step 2: Worktree 作成
 
-**bash:**
 ```bash
 BRANCH_NAME="[type]/[description]-[issue-number]"
 WORKTREE_NAME="${BRANCH_NAME//\//-}"
 WORKTREE_PATH=".worktrees/${WORKTREE_NAME}"
 
 git worktree add "${WORKTREE_PATH}" -b "${BRANCH_NAME}"
-```
-
-**PowerShell:**
-```powershell
-$BranchName = "[type]/[description]-[issue-number]"
-$WorktreeName = $BranchName -replace '/', '-'
-$WorktreePath = ".worktrees/$WorktreeName"
-
-git worktree add $WorktreePath -b $BranchName
 ```
 
 既にブランチが存在する場合は `-b` を外して同じパスに追加する:
@@ -93,9 +78,11 @@ git worktree add "${WORKTREE_PATH}" "${BRANCH_NAME}"
 
 作成後は対象 worktree に移動し、以降の変更はその中だけで行う。
 
-**手元のコミット**: ツールの機能（`EnterWorktree` など）で作った worktree は、手元の HEAD ではなくリモートの既定ブランチから始まることがある。push していないコミットを前提にする作業では、作る前に `git rev-parse HEAD` を控え、作った後に worktree の中で `git merge-base --is-ancestor <控えた SHA> HEAD` を確かめる。含まなければ `git merge --ff-only <控えた SHA>`、枝分かれしていれば控えた SHA から作り直す。
+`EnterWorktree` 等はリモートの既定ブランチから始まる場合がある。未 push 分が必要なら作成前に `git rev-parse HEAD` を控え、作成後に対象内で `git merge-base --is-ancestor <控えた SHA> HEAD` を確認。含まなければ `git merge --ff-only <控えた SHA>`、分岐済みなら控えた SHA から作り直す。
 
-**スキルのリンク**: `.claude/skills` 等は `.gitignore`（`/.claude/skills` など）で追跡対象外にしているリンクのため、worktree には引き継がれない。作成後に worktree の中で `npx -y @crearize/ai-dev-helm@<version> link-skills` を実行する（`<version>` は `.ai-dev-helm.json` の `version`。導入済みの版に固定する。無いリンクだけを作る。Windows は junction）。リンクが無いと配布スキルが読まれない。`.ai-dev-helm.json` の `skillTargets` で置き先を宣言した木は、置き先を git で追跡している実ディレクトリなので worktree に引き継がれ、`link-skills` は要らない（すべての木を宣言していれば実行しなくてよい）。
+clone 直後、追加した worktree、更新後の本体で各々 `npx -y @crearize/ai-dev-helm@<version> link-skills` を実行する（`<version>` は `.ai-dev-helm.json` の `version`。導入済みの版に固定する。`skillTargets` を全て宣言してもローカルリンクは Git に含まれない）。
+
+新しいセッションで Claude の `.claude/skills/<名前>`、Codex の検出先と不足分の `.agents/skills/<名前>` が同じ worktree の `SKILL.md` を示すか確かめる。競合は上書きしない。
 
 ---
 
@@ -105,14 +92,8 @@ worktree ごとのポートは、**メインチェックアウト直下**の `.w
 
 worktree 内からの相対パス（`../.ports.json` など）は worktree の配置に依存して壊れやすいため、メインチェックアウトで作成時に絶対パスを控えてエージェントへ渡す。
 
-**bash:**
 ```bash
 PORT_REGISTRY="$(pwd -P)/.worktrees/.ports.json"
-```
-
-**PowerShell:**
-```powershell
-$PortRegistry = Join-Path (Get-Location).Path ".worktrees/.ports.json"
 ```
 
 ### 形式
@@ -140,7 +121,7 @@ $PortRegistry = Join-Path (Get-Location).Path ".worktrees/.ports.json"
 - **同時に維持する worktree は最大 3 個（slot 2〜4）まで**。CPU・メモリ・ディスクの消費が worktree 数に比例するため、上限を超える場合は既存 worktree の完了・削除を待つか、ユーザーに判断を仰ぐ
 - `slot` ごとのポートは `base + ((slot - 1) * 10)` とする
 - 既存割当がある worktree は同じポートを再利用する
-- 割当ポートで既存プロセスが動いている場合、別ポートに逃げずに既存プロセスを停止する
+- 割当ポートは固定。`server-startup` に従い所有元と用途を調べ、別作業・所有元不明なら触れず、同じ割当ポートで隔離する
 
 ### 手順
 
@@ -172,6 +153,8 @@ worktree 作成後、メインチェックアウトから未追跡のローカ�
 
 worktree 作成直後に無条件で install / build を実行しない。
 
+テスト・ビルド・検証用サーバーの起動は `documents/development/linux-testing.md` の「実行環境」に従う。Linux から対象の worktree と Git の管理ディレクトリを参照でき、そのブランチと作業ツリーを認識できることを確認する。依存は検証を実行する Linux 内で用意し、製品の Linux 向けセットアップ手順があれば優先する。
+
 - **遅延セットアップ**: install は、その worktree で最初にテスト・ビルド・サーバー起動が必要になった時点で実行する。ドキュメント修正やコードリーディングのみのタスクでは実行しない
 - **キャッシュ共有**: パッケージマネージャの共有キャッシュを必ず活用する（pnpm store / npm cache / Gradle ユーザーホームキャッシュはマシン内で worktree 間共有される）
 - **フルビルドをセットアップとして実行しない**: ビルドはテスト実行やサーバー起動が要求した時点で、必要なモジュールのみ行う
@@ -190,7 +173,7 @@ elif [ -f package.json ]; then
 fi
 ```
 
-本体の `node_modules` を借りる（ジャンクション・シンボリックリンクなど）と、pnpm のワークスペースではパッケージごとに要り、ワークスペースのリンクと `pnpm exec` の CLI が本体のチェックアウトの版になる。借りたものは製品のコードの検証には使わない（作業ツリーで install するか、CI の結果で確かめる）。
+本体の `node_modules` を借りると pnpm のワークスペースリンクや `pnpm exec` が本体の版を指す。製品の検証には対象の Linux 環境で install した依存か、製品の Linux 向け CI を使う。異なる OS で作った `node_modules` は共用しない。
 
 ### Gradle（worktree 作成時にはビルドしない）
 
@@ -235,10 +218,10 @@ worktree 内で E2E テスト、ブラウザ検証、開発サーバー起動が
 順序:
 
 1. メインチェックアウト直下の `.worktrees/.ports.json` の割当ポートを確認
-2. 割当ポートで既に動いているプロセスを停止
+2. `server-startup` の手順で割当ポートの PID と用途を調べ、今回起動したものだけを必要に応じて終了。隔離できなければ影響する検証を保留
 3. 割当ポートでサーバーを起動
 4. テストまたは検証を実行
-5. 作業完了時にサーバーを停止
+5. 今回起動したサーバーと子プロセスの終了、一時物の片付けを確認
 6. ポートが LISTEN していないことを確認
 
 ---
@@ -248,21 +231,15 @@ worktree 内で E2E テスト、ブラウザ検証、開発サーバー起動が
 マージ / PR 作成 / 破棄の判断は `superpowers:finishing-a-development-branch` スキルに従う。
 PR がマージされた、または作業を破棄する判断をしたら、下の確認を済ませてから worktree とブランチを削除する。
 
+削除直前に本体から `npx -y @crearize/ai-dev-helm@<version> integrate-check --before-remove --dir ".worktrees/<worktree-name>"` を実行する。対象の `skip-worktree`・`assume-unchanged` に隠れた変更を検査する。終了 0 かつ `integrate-check: OK` と下の確認が必須。判定不能や NG ならフラグと作業ツリー、枝を残す（X3）。
+
 ```bash
 git worktree remove ".worktrees/<worktree-name>"
 git worktree prune
 git branch -d "<branch-name>"   # マージ済みを確認してから削除。破棄時のみ -D を使用
 ```
 
-その worktree を作業ディレクトリにしたセッション（Claude Code・Codex など）から消すと、Windows ではフォルダーが使用中のため、登録と中身だけが消えて空のフォルダーが残る（`git worktree list` に出なければ登録は外れている）。空のフォルダーは、そのセッションを終えた後に、メインチェックアウトで起動したセッションか利用者が消す。無理に消さない。
-
-**Windows で削除に失敗する場合**（`node_modules` の長いパスなど）。確認（下）を済ませた後に、対象は `.worktrees/<name>` の中だけにする。
-
-1. `git config core.longpaths true`
-2. 失敗したら、先頭を `\\?\` にした絶対パス（`\\?\<絶対パス>\.worktrees\<name>\node_modules`）で長いパスを消す。Git Bash では `/c` がパスに変換されるため `cmd //c rmdir /s /q "\\?\<絶対パス>\.worktrees\<name>\node_modules"` と書く（PowerShell なら `Remove-Item -LiteralPath "\\?\<絶対パス>\.worktrees\<name>\node_modules" -Recurse -Force`）
-3. そのあと `git worktree remove --force ".worktrees/<name>"` と `git worktree prune` を実行する
-
-`.worktrees/<name>` の外は消さない。
+worktree の削除対象は `.worktrees/<name>` の中だけとする。空のディレクトリが残った場合は、`git worktree list` から外れ、使用中のセッションが終了し、ディレクトリが空であることを確認してから削除する。
 
 メインチェックアウト直下の `.worktrees/.ports.json` から該当 worktree の割当を削除する。
 
@@ -284,5 +261,5 @@ worktree の中で次を見て分ける: `git status --porcelain -uall`（未コ
 - [ ] PORT 系 env が割当ポートに更新されている
 - [ ] 依存セットアップが遅延 + キャッシュ共有の原則に従っている（無条件の install / build をしていない）
 - [ ] 並列エージェントが worktree 外を変更しないよう指示されている
-- [ ] 作業完了時にサーバーを停止した
+- [ ] 今回のサーバーと子プロセス、一時物が残っていないことを確認した
 - [ ] PR マージ後に worktree・ブランチ・ポート割当を削除した

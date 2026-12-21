@@ -7,11 +7,8 @@
 git clone https://github.com/Crearize/ai-dev-helm.git
 cd ai-dev-helm
 
-# Install dependencies
-npm install
-
-# Run tests
-npm test
+# Run the staged tree in an isolated Linux container with Docker
+npm run test:linux
 ```
 
 ## Development with Claude Code
@@ -22,11 +19,11 @@ We recommend using **Claude Code** for development, which can leverage the skill
 - `/writing-plans` — Create implementation plans before writing code
 - `/quality-check` — Run quality checks before merging
 
-### Editing files from Claude Code on Windows
+### Testing on Linux
 
-- Git Bash on Windows fails on long heredocs (`cat <<'EOF' ...`) that mix multi-byte text and quotes (`unexpected EOF while looking for matching quote`), and the failure discards the whole command. Write edit scripts, fixtures and long Japanese text with the Write tool (or an editor) first, then run them from Bash.
-- Short ASCII replacements via `sed` or an inline `python -c` are fine; anything longer, or containing Japanese, goes through a script file.
-- Test fixtures that contain `node_modules` junctions must be staged with explicit paths, not `git add .`, or the junction target gets walked.
+Use Docker in Linux container mode. Check `git status --short`, stage the exact paths to test, then run `npm run test:linux`. The runner refuses unstaged or untracked changes. It transfers the Git tree into a disposable container and checks its tree ID before installing dependencies. It uses Node 26 on Debian trixie, including a current Git. Linux dependencies stay in the container.
+
+For a focused run use `npm run test:linux -- lib/skill-discovery.test.js`. On a Linux checkout with matching tools you can also use `npm ci --legacy-peer-deps --ignore-scripts` followed by `npm test`. CI covers the supported Node versions and runs the Gradle containment test separately. Test PowerShell input to the hooks as data on Linux.
 
 ## Pull Request Process
 

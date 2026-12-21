@@ -41,7 +41,10 @@
 //      exception is a trunk rewrite (`trunkWriteIn`: `branch`
 //      or `fetch` with `main` / `master` in the text): it is parsed too, and
 //      allowed when it is not simple.
-//   2. A command WITH a gate word is judged only when it is SIMPLE
+//   2. A whole literal search, file read or assignment (literalRead /
+//      literalAssignment) is allowed after the product, alwaysDeny, budget
+//      and configuration checks. These forms cannot be combined with any
+//      other command. Every other command WITH a gate word must be SIMPLE
 //      (`parseSimple` / `checkSegment`). Anything else is refused with
 //      guidance: run the push/merge as its own simple command.
 //   3. A simple command is judged on its merits: candidates (rule 1), rule 2,
@@ -2126,6 +2129,73 @@ function stripTrailingOutput(text) {
   return body;
 }
 
+// A gate word in data (#263). Recognize the WHOLE command, never replace
+// pieces of it or add rg / Get-Content to the simple-command grammar. Read
+// only fixed arguments: no substitutions, mixed quotes, escaped delimiters,
+// script blocks, stop-parsing token or user-selected commands (rg --pre).
+// A backslash inside a word covers Windows paths and regexes such as
+// problems\.push. At the start it could hide an option, and at the end it
+// could escape the next delimiter in a POSIX shell.
+const READ_HEAD_RE = /^[ \t]*(rg(?:\.exe)?|Get-Content)[ \t]+/i;
+const READ_ARG_RE = /(?:([\p{L}\p{M}\p{N}_.:/\\+-]+)|'([^']+)'|"([^"]+)")(?=[ \t|]|$)[ \t]*/uy;
+const STATIC_TEXT_RE = /^[\p{L}\p{M}\p{N}_.:/\\+?*=[\](){}, |\-]+$/u;
+const READ_PATH_RE = /^(?:[A-Za-z]:[\\/])?[\p{L}\p{N}_./][\p{L}\p{M}\p{N}_.+/\\ -]*$/u;
+const SELECT_STRING_RE = /\|[ \t]*Select-String[ \t]+(?:'([^']+)'|"([^"]+)")$/iy;
+const RG_FLAGS = new Set(['-n', '--line-number', '-F', '--fixed-strings', '-i', '--ignore-case', '-S', '--smart-case', '-s', '--case-sensitive']);
+
+function literalRead(text) {
+  const head = READ_HEAD_RE.exec(text);
+  if (!head || GIT_GH_WORD_RE.test(text)) return false;
+  const search = head[1].toLowerCase() !== 'get-content';
+  const args = [];
+  let i = head[0].length;
+  while (i < text.length && text[i] !== '|') {
+    READ_ARG_RE.lastIndex = i;
+    const m = READ_ARG_RE.exec(text);
+    if (!m) return false;
+    const value = m[1] || m[2] || m[3];
+    if (!STATIC_TEXT_RE.test(value) || value.startsWith('\\') || value.endsWith('\\')) return false;
+    args.push(value);
+    i = READ_ARG_RE.lastIndex;
+  }
+  if (search) {
+    if (i !== text.length) return false;
+    let n = 0;
+    while (RG_FLAGS.has(args[n])) n++;
+    if (args[n] === '--') n++;
+    return n < args.length && !args[n].startsWith('-') && args.slice(n + 1).every((arg) => READ_PATH_RE.test(arg));
+  }
+  // Get-Content, one file, optionally piped through a quoted Select-String
+  // pattern before the final output formatting handled by stripTrailingOutput.
+  if (i !== text.length) {
+    SELECT_STRING_RE.lastIndex = i;
+    const filter = SELECT_STRING_RE.exec(text);
+    if (!filter || !STATIC_TEXT_RE.test(filter[1] || filter[2]) || (filter[1] || filter[2]).endsWith('\\')) return false;
+  }
+  let file = false;
+  for (let n = 0; n < args.length; n++) {
+    const arg = args[n].toLowerCase();
+    if (arg === '-raw') continue;
+    if (arg === '-encoding' && /^utf-?8$/i.test(args[n + 1])) { n++; continue; }
+    if (arg === '-path' || arg === '-literalpath') n++;
+    if (file || n >= args.length || !READ_PATH_RE.test(args[n])) return false;
+    file = true;
+  }
+  return file;
+}
+
+// The only variable is the assignment target. Codex can label PowerShell
+// as Bash. For that label accept only a literal member call in the source
+// text, with no shell or git/gh operation. Never infer a different shell
+// for other commands. An unknown shell gets no assignment exception.
+const ASSIGNMENT_RE = /^[ \t]*\$[A-Za-z_][A-Za-z_0-9]*[ \t]*=[ \t]*'([^']+)'[ \t]*(?:\r?\n)?$/;
+const MEMBER_CALL_RE = /^[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)+\([A-Za-z_0-9,:= .{}]*\)$/;
+function literalAssignment(text) {
+  const m = ASSIGNMENT_RE.exec(text);
+  if (!m || GIT_GH_WORD_RE.test(text)) return false;
+  return (reading === 'powershell' && STATIC_TEXT_RE.test(m[1])) || (reading === 'posix' && MEMBER_CALL_RE.test(m[1]));
+}
+
 // PowerShell 5.1 has no `&&`; `A; if ($?) { B }` is how it is written there,
 // and it runs B exactly when A succeeded. Read as PowerShell, that exact
 // shape - B one command with no braces, `;`, `&`, `|`, `$`, backtick or line
@@ -2316,7 +2386,7 @@ function maskMessages(text) {
   return out;
 }
 
-const notSimpleReason = (why) => `This command mentions push, pull, merge or rebase but is not in the simple form the quality gate can judge (${why}), so run the git/gh push or merge as a separate command - optionally after \`cd <path>\` or as \`git -C <path>\` - without variables, special characters in quotes, or other shell constructs. A command that does not push or merge should avoid those words; for a commit message or a PR body that holds them, write the text to a file and use \`git commit -F <file>\` or \`gh pr create --body-file <file>\`.`;
+const notSimpleReason = (why) => `This command mentions push, pull, merge or rebase but is not in the simple form the quality gate can judge (${why}). Run the git/gh push or merge as a separate command, optionally after \`cd <path>\` or as \`git -C <path>\`, without variables, special characters in quotes, or other shell constructs. For text or code that only mentions those words, use a file-writing tool to save it, then run the script separately or use \`git commit -F <file>\` or \`gh pr create --body-file <file>\`.`;
 
 // --------------------------------------------------------------------------
 // Where each gated call runs (#158)
@@ -2620,6 +2690,10 @@ function classifyText(text, ctx) {
   if (masked !== null && !gateWordIn(masked) && !trunkWriteIn(masked)) return allow(); // Only in a message.
   if (!gateWord && !trunkWriteIn(text)) return allow();
   if (broken && gateWordIn(judged)) return deny('5', broken);
+  if (gateWord && (literalRead(stripped) || literalAssignment(text))) {
+    const config = ctx && ctx.gateConfig;
+    return config && config.error ? deny('5', configBroken(config.error)) : allow();
+  }
   let lines;
   try {
     lines = parseSimple(judged);

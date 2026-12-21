@@ -8,6 +8,8 @@
 （`skills/project/test-recommendation/SKILL.md`）を実行する。判定・提示・実行・台帳・記録の
 手順は同スキルを正とし、本スキルには転記しない。
 
+初回のフラグより前に Step 4 完了時の HEAD から基準の取り込みや履歴の書き換えだけがあったら、Step 5 のコミットより先に [取り込みの再確認](carried-recheck.md) の `--reviewed-merge-only` を実行する。既存フラグがある場合の `--merge-only` はここでは使えない。
+
 - 判定は 3 区分（自動実施 / 確認 / 記録のみ）。自動実施分は確認せずに実行する。確認の対象があるときは、[step6-exceptions.md](step6-exceptions.md)「確認待ち」を読む（MUST。返答までフラグは作らない。返答の後は Step 5 の続きから再開する）
 - 見送りはフラグ作成をブロックしない（推奨度・根拠・判断と `decided_by` を `.quality-check-report.json` に記録する）
 - スピードモードでは判定だけ行い、`strong` / `recommended` の対象は実行せず後回しの Issue に書く（「スピード優先モード」節）
@@ -15,6 +17,7 @@
 - 実施したミューテーションの生存への対処（テスト追加 / 台帳持ち越し / 対処不要）はいずれもフラグ作成をブロックしない
 - E2E 実行時のサーバー起動・停止（server-startup 参照・実行後必ず停止）はスキル内の手順に従う
 - **Step 5 で生じた差分（永続台帳の更新・撃殺テスト・新規 E2E シナリオ・E2E 失敗の修正）は、フラグ作成より前に、パスを指定してコミットする（MUST。`git add -A` / `git commit -a` を使わない — ユーザーの未追跡ファイルや関係の無い変更を巻き込まないため）**（台帳はハーネス免除の対象外のため、フラグ発行後のコミットはフラグを無効化する — Step 6「フラグの性質」参照）
+- 初回フラグ前の `--reviewed-merge-only` で通過した後は、各コミットが Step 5 で確認した変更だけを含むことを確かめ、最新のサイクルの `step5_commits` に古い順で記録する。各項目に `commit`（完全な ID）、`paths`（追加・変更・削除した全パスをリポジトリ相対で列挙。改名は新旧両方）、`reason` を書く。用途ごとにコミットを分ける。永続台帳だけなら `ledger`、実施したミューテーションの撃殺テストは `test`、追加したシナリオは `e2e`、E2E の問題を修正し再検証して通ったものは `e2e_fix` とし、実施結果・発見した問題も所定の `mutation`・`e2e` に残す。変更の内容がその用途に限られることは担当者が確認し、CLI は記録・履歴・変更パスを照合する。
 
 ---
 
@@ -31,6 +34,8 @@ Step 0 以降の各ステップで蓄積してきた`.quality-check-report.json`
 **その後、フラグ作成の前に、最後のサイクルで未追跡だったファイルが変更に入っていないことを確かめる（MUST）**: `npx @crearize/ai-dev-helm quality-context --check-untracked --cycle <最後のサイクル> --out <scratchpad>/quality-check`（基準 ref は 4-0 と同じ）。この後にコミットを足したら、この確認をやり直す。
 
 **最初の push の前にも同じ確認をする（MUST）**: Step 5 のコミットの後、push・PR 作成より前（development-policy §1.0「承認後の進め方」7 の (A) 差異あり・(B) は push がフラグより前に来る）。push するのは最後の行が `untracked-check: OK` のときだけ。NG の扱いは下と同じ（push 前なので、外す手順が使える）。フラグの前の確認はそのまま行う。
+
+初回フラグ前の `reviewed-merge-only: YES` だけでは、この2回の確認は終わらない。どちらも同じ `--cycle`・`--out`・基準 ref で行い、元の一覧と `reviewed-merge.json` を残す。
 
 - フラグを作るのは、出力の最後の行が `untracked-check: OK` のときだけ
 - 最後の行が `untracked-check: NG`、`untracked-check:` で始まる行が無い、または判定の行の前に「参照されている未追跡ファイル」の警告が出たときは、フラグを作らず・push せずに [step6-exceptions.md](step6-exceptions.md)「未追跡の確認が OK でないとき」を読む（MUST）

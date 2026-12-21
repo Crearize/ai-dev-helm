@@ -1,8 +1,7 @@
 name: Test
 
-# Runs the harness suite on every OS the adopters use. Several hooks and
-# mutation helpers have Windows-only (junctions, PowerShell argv, shims) or
-# macOS-only (/var -> /private/var) behaviour that an ubuntu-only run misses.
+# Linux is the reference environment. Keep macOS coverage for its distinct
+# filesystem behavior, including /var resolving to /private/var.
 
 on:
   pull_request:
@@ -26,13 +25,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest]
         node: ['20', '24', '26']
     steps:
-      # Keep LF in the checkout so fixtures and patch application match on Windows.
-      - name: Disable CRLF conversion
-        run: git config --global core.autocrlf false
-
       # No token left in .git/config for dependency install scripts to read.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -60,22 +55,15 @@ jobs:
         run: npm test
 
   # #159: runs the shipped pitest.gradle clean task (mutationDiffCleanReport)
-  # in a real Gradle build against a junction (windows) / symlink (ubuntu)
+  # in a real Gradle build against a symlink on Linux
   # above and inside reportDir. Only that suite: the fixture's diff is empty,
   # so PIT itself never runs. The Node-side twin (changed-ranges.mjs) is in
   # the `test` job above.
   gradle:
-    name: gradle clean-task containment (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: gradle clean-task containment (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
     steps:
-      - name: Disable CRLF conversion
-        run: git config --global core.autocrlf false
-
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false

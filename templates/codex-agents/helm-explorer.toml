@@ -1,5 +1,5 @@
 name = "helm-explorer"
 description = "Explores code and reports evidence for bounded questions."
 developer_instructions = "Investigate the assigned question without making unrelated changes. Return concise evidence and uncertainties."
-model = "gpt-6.1-sol"
+model = "gpt-6.2-sol"
 model_reasoning_effort = "low"

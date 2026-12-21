@@ -34,40 +34,89 @@ const FULL_ROUND_PHASES = ['quality', 'production'];
 // waits up to 2 s for its owner instead of failing at once. Only EEXIST is waited on; a lock is never deleted.
 const LOCK_WAIT_MS = 2000;
 const KEEP_ENTRIES = 500; // receipts / agents kept per branch state
-const TOKEN = /^HELM_REVIEW:([a-f0-9]{32}):([a-z-]+)[ \t]*(?:\r?\n|$)/; // first line of the prompt/message only
-const DISPATCH = /^(Agent|Task|spawn_agent)$/;
-const FOLLOWUP = /^(followup_task|send_message|send_input|resume_agent|SendMessage)$/;
-// Role names without a review word, plus review words (reviewer, designReviewer, レビュー, ...).
-const REVIEW_ROLE_NAME = /(?:^|[\s_/:.-])(?:falsification-qa|security-engineer|requirements-analyst|performance-engineer)(?:$|[\s_/:.-])/i;
-const REVIEW_WORD = /\breview(?:er|ers|ing)?\b|[a-z]Review(?:er)?\b|レビュ[ーア]/;
-// A description is a review when it starts or ends with a review word. Fixing review findings and review-named artifacts are not.
-const REVIEW_ARTIFACT = /^(?:review(?:[-_]|(?=[A-Z]))(?:budget|feature|hook|tool|ui|page|screen|logic|module|service|api|settings)|review\s+(?:fix(?:es)?|follow-?ups?|comments?|findings?|feedback)\b|レビュー(?:[\s_-]?(?:機能|基盤|予算|フック|画面|ツール|ロジック|設定|コメント|結果)|の?[\s_-]?(?:指摘|対応|反映|修正)))/i;
-const FIX_LEAD = /^(?:fix(?:es|ed)?|address(?:ed|ing)?|apply|resolve[sd]?|handle|incorporate)\b/i; // acting on review output, not dispatching a reviewer
-const REVIEW_START = /^(?:(?:code|design|plan|requirements|verification|visual|integrated)[ -])?(?:review(?:er|ing)?\b|レビュ[ーア])|^(?:コード|設計|計画|要件|検証|デザイン|統合)レビュー/i;
-const REVIEW_END = /(?:\breview(?:er|ing)?|レビュー|レビュア)[\s.。]*$/i;
-// 3.7.0 (from the adopter's review patch 3): Codex names agents with underscores (integrated_reviewer); read them like hyphens.
-const isReviewName = (name) => {
-  const separated = name.replace(/_/g, '-');
-  return REVIEW_ROLE_NAME.test(separated) || REVIEW_WORD.test(separated);
-};
-function isReviewDescription(text) {
-  const d = String(text || '').trim();
-  if (!d) return false;
-  if (FIX_LEAD.test(d)) return false;
-  const rest = d.replace(/^(?:(?:code|design|plan|requirements|verification|visual|integrated|quality)[ -]|(?:コード|設計|計画|要件|検証|デザイン|統合|品質))/i, '');
-  return (REVIEW_START.test(d) && !REVIEW_ARTIFACT.test(rest)) || REVIEW_END.test(d);
+// The installer imports these exact names. A tool in another namespace is not a review hook.
+const CODEX_ACTIONS = ['spawn_agent', 'followup_task', 'send_message', 'send_input', 'resume_agent'];
+const LEGACY_TOOLS = ['Agent', 'Task', ...CODEX_ACTIONS];
+const CLAUDE_REVIEW_TOOLS = Object.freeze([...LEGACY_TOOLS, 'SendMessage']);
+const CODEX_REVIEW_TOOLS = Object.freeze([...LEGACY_TOOLS,
+  ...['collaboration', 'collaboration.', 'multi_agent_v1', 'multi_agent_v1.'].flatMap((p) => CODEX_ACTIONS.map((x) => p + x))]);
+// Keep this predicate self-contained. Codex also uses it if the checkout lacks this hook.
+// Names include roles like falsification-qa and underscored Codex task names.
+// Descriptions that fix review findings or work on review-named artifacts do not start a review.
+function reviewSignals(tool, input, codex) {
+  const TOKEN = /^HELM_REVIEW:([a-f0-9]{32}):([a-z-]+)[ \t]*(?:\r?\n|$)/;
+  const target = [input.target, input.id, input.agent_id, input.resume, input.to, codex && tool !== 'spawn_agent' && input.task_name]
+    .find((s) => typeof s === 'string' && s);
+  if (tool === 'send_message' && target === '/root') return {};
+  const fields = [input.prompt, input.message].filter((x) => typeof x === 'string');
+  const markers = fields.map((text) => TOKEN.exec(text)).filter(Boolean).map((m) => ({ token: m[1], role: m[2] }));
+  const names = [input.task_name, input.agent_name, input.subagent_type, input.agent_type, input.name, target]
+    .filter((x) => typeof x === 'string');
+  const REVIEW_ROLE_NAME = /(?:^|[\s_/:.-])(?:falsification-qa|security-engineer|requirements-analyst|performance-engineer)(?:$|[\s_/:.-])/i;
+  const REVIEW_WORD = /\breview(?:er|ers|ing)?\b|[a-z]Review(?:er)?\b|レビュ[ーア]/;
+  const REVIEW_ARTIFACT = /^(?:review(?:[-_]|(?=[A-Z]))(?:budget|feature|hook|tool|ui|page|screen|logic|module|service|api|settings)|review\s+(?:fix(?:es)?|follow-?ups?|comments?|findings?|feedback)\b|レビュー(?:[\s_-]?(?:機能|基盤|予算|フック|画面|ツール|ロジック|設定|コメント|結果)|の?[\s_-]?(?:指摘|対応|反映|修正)))/i;
+  const FIX_LEAD = /^(?:fix(?:es|ed)?|address(?:ed|ing)?|apply|resolve[sd]?|handle|incorporate)\b/i;
+  const REVIEW_START = /^(?:(?:code|design|plan|requirements|verification|visual|integrated)[ -])?(?:review(?:er|ing)?\b|レビュ[ーア])|^(?:コード|設計|計画|要件|検証|デザイン|統合)レビュー/i;
+  const REVIEW_END = /(?:\breview(?:er|ing)?|レビュー|レビュア)[\s.。]*$/i;
+  const isReviewName = (name) => {
+    const separated = name.replace(/_/g, '-');
+    return REVIEW_ROLE_NAME.test(separated) || REVIEW_WORD.test(separated);
+  };
+  function isReviewDescription(text) {
+    const d = String(text || '').trim();
+    if (!d) return false;
+    if (FIX_LEAD.test(d)) return false;
+    const rest = d.replace(/^(?:(?:code|design|plan|requirements|verification|visual|integrated|quality)[ -]|(?:コード|設計|計画|要件|検証|デザイン|統合|品質))/i, '');
+    return (REVIEW_START.test(d) && !REVIEW_ARTIFACT.test(rest)) || REVIEW_END.test(d);
+  }
+  const named = names.some(isReviewName) || isReviewDescription(input.description);
+  return { target, names, named, fields, markers };
 }
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 // The highest limit a phase may hold: REVIEW_LIMIT for quality and production, OTHER_MAX_LIMIT otherwise.
 const maxLimit = (phase) => (own(REVIEW_LIMIT, phase) ? REVIEW_LIMIT[phase] : OTHER_MAX_LIMIT);
 const digest = (text) => crypto.createHash('sha256').update(text).digest('hex');
 
-function location(cwd) {
-  const git = (args) => execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const common = fs.realpathSync(path.resolve(cwd, git(['rev-parse', '--git-common-dir'])));
-  const branch = git(['symbolic-ref', '--quiet', 'HEAD']); // detached HEAD must not silently get a fresh budget
+function git(cwd, ...args) {
+  return execFileSync('git', args, { cwd, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }).replace(/\n$/, '');
+}
+
+const commonDir = (cwd) => fs.realpathSync(path.resolve(cwd, git(cwd, 'rev-parse', '--git-common-dir')));
+const branchId = (branch) => digest(branch).slice(0, 16);
+
+function branchLocation(common, branch) {
   const root = path.join(common, 'ai-dev-helm-reviews');
   return { root, branch, file: path.join(root, `${digest(branch)}.json`) };
+}
+
+function location(cwd) {
+  // A detached HEAD must not silently get a fresh budget.
+  return branchLocation(commonDir(cwd), git(cwd, 'symbolic-ref', '--quiet', 'HEAD'));
+}
+
+function openWorktrees(cwd) {
+  const common = commonDir(cwd);
+  const trees = [];
+  // Only paths from Git are eligible. NUL framing preserves spaces, non-ASCII names and newlines.
+  for (const entry of git(cwd, 'worktree', 'list', '--porcelain', '-z').split('\0\0')) {
+    const fields = entry.split('\0');
+    const ref = fields.find((s) => s.startsWith('branch refs/heads/'));
+    if (!ref || !fields[0].startsWith('worktree ') || fields.some((s) => /^prunable(?: |$)/.test(s))) continue;
+    const worktree = fields[0].slice('worktree '.length);
+    if (!path.isAbsolute(worktree)) throw new Error('Invalid Git worktree path');
+    trees.push({ ...branchLocation(common, ref.slice('branch '.length)), worktree });
+  }
+  return trees;
+}
+
+function verifyLocation(cwd, loc) {
+  const dir = loc.worktree || cwd;
+  if (loc.worktree) {
+    const real = fs.realpathSync(dir);
+    const top = fs.realpathSync(git(dir, 'rev-parse', '--show-toplevel'));
+    if (path.relative(dir, real) || path.relative(real, top)) throw new Error('Review worktree path changed');
+  }
+  if (location(dir).file !== loc.file) throw new Error('Review branch or Git common directory changed');
 }
 
 function assertRegular(file) {
@@ -103,6 +152,15 @@ function validRetakes(round) {
     Object.keys(x.used).every((role) => x.roles.includes(role)) && validReason(x.reason) && typeof x.at === 'string');
 }
 
+function admission(state, token, latest = false) {
+  for (const group of Object.values(state.phases)) {
+    for (const round of latest ? group.rounds.slice(-1) : group.rounds) {
+      const seat = round.token === token ? round : round.retakes?.find((r) => r.token === token);
+      if (seat) return { round, seat };
+    }
+  }
+}
+
 function validState(state, branch) {
   if (!state || state.version !== 1 || state.branch !== branch || !state.phases || !state.agents || !state.receipts) return false;
   if ([state.phases, state.agents, state.receipts].some((x) => typeof x !== 'object' || Array.isArray(x))) return false;
@@ -121,6 +179,16 @@ function validState(state, branch) {
       try { validateRoles(phase, round.roles, index + 1, isFullRound(extensions, phase, index + 1)); } catch { return false; }
       if (Object.keys(round.used).some((role) => !round.roles.includes(role))) return false;
       if (round.retakes !== undefined && !validRetakes(round)) return false;
+    }
+  }
+  // Only exact aliases confirmed by Post may be used to locate a different worktree.
+  // Earlier versions only recorded agents, so those names remain local.
+  if (state.reviewTargets !== undefined) {
+    if (!state.reviewTargets || typeof state.reviewTargets !== 'object' || Array.isArray(state.reviewTargets)) return false;
+    for (const [name, entry] of Object.entries(state.reviewTargets)) {
+      const used = entry && admission(state, entry.token)?.seat.used;
+      if (!used || !own(used, entry.role) || state.agents[name] !== true ||
+          (entry.local !== undefined && entry.local !== true)) return false;
     }
   }
   return true;
@@ -162,25 +230,41 @@ function prune(map) {
   for (const key of keys.slice(0, Math.max(0, keys.length - KEEP_ENTRIES))) delete map[key];
 }
 
-function transact(cwd, mutate, fn) {
-  const loc = location(cwd);
+function readState(loc) {
+  assertRegular(loc.file);
+  if (!fs.existsSync(loc.file)) return { version: 1, branch: loc.branch, phases: {}, agents: {}, receipts: {} };
+  const state = JSON.parse(fs.readFileSync(loc.file, 'utf8'));
+  if (!validState(state, loc.branch)) throw new Error(`Invalid review budget state in ${loc.file}. Do not delete or edit it; report it with the output of status to the owner and wait for the owner's decision.`);
+  return state;
+}
+
+function checkDirectory(root) {
+  const stat = fs.lstatSync(root);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('Unsafe review state directory');
+}
+
+function transact(cwd, mutate, fn, selected) {
+  const loc = selected || location(cwd);
   if (!fs.existsSync(loc.root)) {
+    if (selected) throw new Error('Review worktree has no reservations');
     if (!mutate) return fn({ version: 1, branch: loc.branch, phases: {}, agents: {}, receipts: {} }, loc);
     fs.mkdirSync(loc.root, { mode: 0o700 });
   }
-  if (!fs.lstatSync(loc.root).isDirectory() || fs.lstatSync(loc.root).isSymbolicLink()) throw new Error('Unsafe review state directory');
+  checkDirectory(loc.root);
   const lock = `${loc.file}.lock`;
   const fd = acquireLock(lock);
   let temp;
   try {
-    assertRegular(loc.file);
-    const state = fs.existsSync(loc.file) ? JSON.parse(fs.readFileSync(loc.file, 'utf8')) :
-      { version: 1, branch: loc.branch, phases: {}, agents: {}, receipts: {} };
-    if (!validState(state, loc.branch)) throw new Error(`Invalid review budget state in ${loc.file}. Do not delete or edit it; report it with the output of status to the owner and wait for the owner's decision.`);
+    if (selected || mutate) verifyLocation(cwd, loc);
+    const state = readState(loc);
+    if (loc.target && !confirmedTarget(state, loc.target)) throw new Error('Review target changed');
     const result = fn(state, loc);
     if (mutate) {
       prune(state.receipts);
       prune(state.agents);
+      for (const key of Object.keys(state.reviewTargets || {})) {
+        if (!own(state.agents, key)) delete state.reviewTargets[key];
+      }
       temp = `${loc.file}.${crypto.randomBytes(8).toString('hex')}.tmp`;
       fs.writeFileSync(temp, JSON.stringify(state, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
       fs.renameSync(temp, loc.file);
@@ -240,6 +324,13 @@ function limitReached(phase, what) {
   return `${what}; do not stop for the owner: record the remaining findings and how you handle them, and continue. ${more}`;
 }
 
+function tickets({ roles, token }, branch) {
+  return {
+    markers: Object.fromEntries(roles.map((role) => [role, `HELM_REVIEW:${token}:${role}`])),
+    task_names: Object.fromEntries(roles.map((role) => [role, `helm_review_${token}_${role.replace(/-/g, '_')}_wt_${branchId(branch)}`])),
+  };
+}
+
 function beginRound({ cwd = process.cwd(), phase, roles, limit }) {
   if (!PHASES.includes(phase)) throw new Error('Unknown review phase');
   if (phase === 'mutation' && limit !== undefined && limit !== 1) throw new Error('The mutation review limit is fixed at 1');
@@ -265,7 +356,7 @@ function beginRound({ cwd = process.cwd(), phase, roles, limit }) {
     group.rounds.push(round);
     state.phases[phase] = group;
     return { phase, round: number, limit: allowed, ...(full && number > 1 ? { full: true } : {}), statePath: loc.file,
-      markers: Object.fromEntries(roles.map((role) => [role, `HELM_REVIEW:${round.token}:${role}`])) };
+      ...tickets(round, loc.branch) };
   });
 }
 
@@ -310,7 +401,7 @@ function retakeRound({ cwd = process.cwd(), phase, round: number, roles, reason 
     const retake = { token: crypto.randomBytes(16).toString('hex'), roles: wanted, used: {}, reason: text, at: new Date().toISOString() };
     target.retakes = [...(target.retakes || []), retake];
     return { phase, round: number, retake: target.retakes.length, limit: ceiling(group, state.extensions || [], phase), statePath: loc.file,
-      markers: Object.fromEntries(wanted.map((role) => [role, `HELM_REVIEW:${retake.token}:${role}`])) };
+      ...tickets(retake, loc.branch) };
   });
 }
 
@@ -340,107 +431,203 @@ function extendLimit({ cwd = process.cwd(), phase, rounds, reason, full = false 
   });
 }
 
-// 3.7.0 (from an adopter's local review patch 3): Codex builds read `agent_name` as well as `task_name`, and the
-// code-mode bridge names its tools `collaboration<tool>` (collaborationspawn_agent ...) and may hide `message` from
-// hooks; there the reserved token / role ride in task_name as helm_review_<token>_<role_with_underscores> - the same
-// marker, no new grant. When both forms are visible they must agree. The distributed Codex matcher does not reach the
-// collaboration* names (it is not changed, to keep Codex's hook trust); a product registers its own matcher for them
-// (harness-runtime.md).
-const BRIDGED_TOOL = /^collaboration(?:spawn_agent|followup_task|send_message|send_input|resume_agent)$/;
-const BRIDGE_TICKET = /^helm_review_([a-f0-9]{32})_([a-z]+(?:_[a-z]+)*)$/;
+// Codex may hide the message. A spawn's task_name carries the same seat as the
+// first-line marker. On a follow-up the target identifies the previous reviewer only.
+const TICKET = /^helm_review_([a-f0-9]{32})_([a-z]+(?:_[a-z]+)*?)(?:_wt_([a-f0-9]{16}))?$/;
+const ROLES = ['integrated-reviewer', 'verification-reviewer', 'document-reviewer', 'falsification-qa', ...SPECIALISTS];
+function parseTicket(name) {
+  const match = typeof name === 'string' && TICKET.exec(name);
+  if (!match) return;
+  const role = match[2].replace(/_/g, '-');
+  if (ROLES.includes(role)) return { token: match[1], role, scope: match[3] };
+}
+
+const sameSeat = (a, b) => a.token === b.token && a.role === b.role;
 function request(payload) {
-  const rawTool = String(payload.tool_name || '').replace(/^.*\./, '');
-  const bridged = BRIDGED_TOOL.test(rawTool);
-  const tool = bridged ? rawTool.slice('collaboration'.length) : rawTool;
+  const raw = payload.tool_name;
+  if (!CODEX_REVIEW_TOOLS.includes(raw) && !CLAUDE_REVIEW_TOOLS.includes(raw)) return {};
+  const tool = raw.replace(/^(?:collaboration|multi_agent_v1)\.?/, '');
+  const codex = CODEX_ACTIONS.includes(tool);
   const input = payload.tool_input || {};
-  const fields = [input.prompt, input.message].filter((x) => typeof x === 'string');
-  const textMarker = fields.map((x) => x.match(TOKEN)).find(Boolean) || null;
-  const ticket = bridged && typeof input.task_name === 'string' ? BRIDGE_TICKET.exec(input.task_name) : null;
-  const bridgeMarker = ticket ? [ticket[0], ticket[1], ticket[2].replace(/_/g, '-')] : null;
-  const conflicting = textMarker && bridgeMarker && (textMarker[1] !== bridgeMarker[1] || textMarker[2] !== bridgeMarker[2]);
-  const misplacedText = !textMarker && fields.some((value) => value.includes('HELM_REVIEW:'));
-  const marker = conflicting || misplacedText ? null : textMarker || bridgeMarker;
-  const names = [input.task_name, input.agent_name, input.subagent_type, input.agent_type, input.name, input.to].filter((x) => typeof x === 'string');
-  const target = input.target || input.id || input.agent_id || input.resume || input.to;
-  return { tool, input, marker, names, target, candidate: DISPATCH.test(tool) || FOLLOWUP.test(tool),
-    named: names.some(isReviewName) || isReviewDescription(input.description) || (typeof target === 'string' && isReviewName(target)),
-    marked: Boolean(marker), misplaced: !marker && fields.some((x) => x.includes('HELM_REVIEW:')) };
+  const spawn = tool === 'spawn_agent';
+  const { target, names, named, fields, markers } = reviewSignals(tool, input, codex);
+  if (!markers) return {};
+  const targetName = codex && !spawn && target?.split('/').at(-1);
+  const previous = parseTicket(targetName);
+  const ticket = spawn && parseTicket(input.task_name);
+  const marker = ticket || markers[0];
+  const misplaced = !markers.length && fields.some((text) => text.includes('HELM_REVIEW:'));
+  const conflict = (spawn && /^helm_review_/.test(input.task_name) && !ticket) ||
+    (targetName && /^helm_review_/.test(targetName) && !previous) ||
+    markers.some((m) => !sameSeat(m, marker)) ||
+    (spawn && marker && names.map((s) => s.replace(/_/g, '-')).some((s) => ROLES.includes(s) && s !== marker.role));
+  return { candidate: true, tool, codex, input, target, previous, marker, named, misplaced, conflict };
+}
+
+// The scoped name is a branch hint only. The reservation still has to be present
+// in the selected branch's ledger, and its checkout is verified inside the lock.
+function candidates(cwd, req) {
+  if (!req.codex) return [];
+  const scope = req.marker?.scope || req.previous?.scope;
+  if (scope) {
+    const matches = openWorktrees(cwd).filter((loc) => branchId(loc.branch) === scope);
+    if (matches.length !== 1) throw new Error('Review worktree is unavailable or ambiguous');
+    return matches;
+  }
+  if (!req.target || req.previous) return []; // old short names never cross branches
+  // For opaque IDs only a Post-confirmed exact match in a valid ledger is a hint.
+  // The atomic snapshot is re-read under the chosen lock before any change.
+  const matches = [];
+  for (const loc of openWorktrees(cwd)) {
+    try {
+      checkDirectory(loc.root);
+      const state = readState(loc);
+      if (confirmedTarget(state, req.target)) matches.push({ ...loc, target: req.target });
+    } catch { /* An unrelated or damaged ledger cannot identify an opaque ID. */ }
+  }
+  return matches;
+}
+
+// Both a relative and a canonical task name encode the original seat. Keep a
+// stable lookup for that seat even if Post only returns an opaque agent ID.
+function ticketKey(state, seat) {
+  return tickets({ roles: [seat.role], token: seat.token }, state.branch).task_names[seat.role];
+}
+
+function confirmedTarget(state, name) {
+  return own(state.reviewTargets || {}, name) && !state.reviewTargets[name].local;
+}
+
+function bindTarget(state, name, seat, local = false) {
+  if (!name || typeof name !== 'string' || name === '__proto__') return;
+  state.agents[name] = true;
+  (state.reviewTargets ||= {})[name] = { token: seat.token, role: seat.role, ...(local ? { local: true } : {}) };
+}
+
+// Every admitted delivery, including a follow-up, has a stable key. Every
+// spelling follows the same reassignment. Only exact Post-confirmed aliases
+// may be used as opaque identifiers outside this checkout.
+function assignReviewer(state, req, current) {
+  const { marker, input, previous, target } = req;
+  if (req.tool === 'spawn_agent') {
+    for (const name of new Set([input.task_name, input.agent_name, input.name])) {
+      if (typeof name !== 'string' || !name.trim() || name === '__proto__' || parseTicket(name)) continue;
+      bindTarget(state, name, marker, true);
+      if (!name.includes('/')) bindTarget(state, '/root/' + name, marker, true);
+      else if (/^\/root\/[^/]+$/.test(name)) bindTarget(state, name.slice(6), marker, true);
+    }
+  } else {
+    const aliases = state.reviewTargets || {};
+    const key = previous && ticketKey(state, previous);
+    const prior = (key && aliases[key]) || (own(aliases, target) ? aliases[target] : previous);
+    const old = prior && admission(state, prior.token);
+    if (!old || !own(old.seat.used, prior.role)) throw new Error('Unknown review target');
+    if (old.round === current.round) throw new Error('Review follow-up requires a new round');
+    for (const [name, alias] of Object.entries(aliases)) {
+      if (sameSeat(alias, prior)) bindTarget(state, name, marker, alias.local);
+    }
+    // A valid ticket can predate the alias index or arrive before Post.
+    if (key) bindTarget(state, key, marker, true);
+  }
+  bindTarget(state, ticketKey(state, marker), marker, true);
+}
+
+function receiptIdOf(payload) {
+  return typeof payload.tool_use_id === 'string' && payload.tool_use_id.trim()
+    ? digest(`${payload.session_id || ''}:${payload.tool_use_id}`) : null;
 }
 
 function checkReview(payload) {
   const req = request(payload);
-  if (!req.candidate) return { review: false, allowed: true };
+  const ordinary = { review: false, allowed: true };
+  if (!req.candidate || (!req.named && !req.marker && !req.target)) return ordinary;
   const cwd = payload.cwd || process.cwd();
-  let known = false;
-  // Workers with no resume target must remain usable even if review state is broken.
-  if (!req.named && !req.marked && !req.target) return { review: false, allowed: true };
+  let known = req.named || Boolean(req.marker);
   try {
-    if (req.target) known = transact(cwd, false, (state) => own(state.agents, req.target));
-    if (!req.named && !req.marked && !known) return { review: false, allowed: true };
+    const matches = candidates(cwd, req);
+    if (matches.length) known = true;
+    if (matches.length > 1) throw new Error('Review target matches multiple worktrees');
+    if (!known) known = transact(cwd, false, (state) => own(state.agents, req.target));
+    if (!known) return ordinary;
+    if (req.conflict) throw new Error('Review task name, role or marker is invalid or inconsistent');
+    if (req.misplaced) throw new Error('Review marker must be the first line of the prompt/message. Move the HELM_REVIEW line to the first line.');
     if (!req.marker) {
-      return { review: true, allowed: false, reason: req.misplaced ?
-        'Review marker must be the first line of the prompt/message. Move the HELM_REVIEW line to the first line.' :
-        'Review admission required. Reserve a review-budget round (begin) and put its marker on the first line. If this is not a review (production, fixes), leave review words out of the name and description.' };
+      throw new Error('Review admission required. Reserve a review-budget round (begin) and put its marker on the first line. If this is not a review (production, fixes), leave review words out of the name and description.');
     }
     return transact(cwd, true, (state) => {
-      const [, token, role] = req.marker;
-      const fingerprint = digest(JSON.stringify({ tool: req.tool, input: req.input }));
-      const receiptId = typeof payload.tool_use_id === 'string' ? digest(`${payload.session_id || ''}:${payload.tool_use_id}`) : null;
+      const { token, role } = req.marker;
+      const current = admission(state, token, true);
+      if (!current || !current.seat.roles.includes(role)) throw new Error('Unknown or closed review admission');
+      const seat = current.seat;
+      const fingerprint = digest(JSON.stringify({ tool: payload.tool_name, input: req.input }));
+      const receiptId = receiptIdOf(payload);
       if (receiptId && own(state.receipts, receiptId)) {
-        if (state.receipts[receiptId].fingerprint !== fingerprint) throw new Error('Review delivery id was reused with different input');
+        const receipt = state.receipts[receiptId];
+        if (receipt.fingerprint !== fingerprint || !sameSeat(receipt, req.marker) || seat.used[role]?.receiptId !== receiptId) {
+          throw new Error('Review delivery id was reused with different input');
+        }
         return { review: true, allowed: true };
       }
-      let round;
-      for (const group of Object.values(state.phases)) {
-        const last = group.rounds.at(-1);
-        if (last && last.token === token) round = last;
-        // 3.7.2: a retake of the latest round (closed with the round once a later round is reserved).
-        else if (last && Array.isArray(last.retakes)) round = last.retakes.find((x) => x.token === token) || round;
-      }
-      if (!round || !round.roles.includes(role)) throw new Error('Unknown or closed review admission');
-      if (own(round.used, role)) throw new Error('Review seat already used; another pass requires a new round');
-      round.used[role] = { admittedAt: new Date().toISOString(), receiptId };
+      if (own(seat.used, role)) throw new Error('Review seat already used; another pass requires a new round');
+      if (req.codex) assignReviewer(state, req, current);
+      seat.used[role] = { admittedAt: new Date().toISOString(), receiptId };
       if (receiptId) state.receipts[receiptId] = { fingerprint, token, role };
       for (const alias of [req.input.task_name, req.input.agent_name, req.input.name, req.target]) {
         if (typeof alias === 'string' && alias && alias !== '__proto__') state.agents[alias] = true;
       }
       return { review: true, allowed: true };
-    });
+    }, matches[0]);
   } catch (error) {
-    // An unknown opaque target cannot be classified when its tracking state is
-    // unavailable. Don't turn a review guard into a blanket worker limit.
-    // Named reviewers and marked admissions remain fail-closed.
-    if (!req.named && !req.marked && !known) return { review: false, allowed: true, warning: error.message };
+    // An unknown opaque target cannot be classified when its state is unavailable.
+    if (!known) return { ...ordinary, warning: error.message };
     return { review: true, allowed: false, reason: `Review budget: ${error.message}` };
   }
 }
 
 function recordAgent(payload) {
   const req = request(payload);
-  if (!req.candidate || !req.marker) return;
-  const response = payload.tool_response;
-  const aliases = [];
+  if (!req.candidate || !req.marker || req.conflict || req.misplaced) return;
+  const aliases = new Set();
+  const ids = new Set();
   function collect(value, depth = 0) {
-    if (!value || depth > 4) return;
+    if (!value || depth > 10) return;
     if (typeof value === 'string') {
-      try { collect(JSON.parse(value), depth + 1); } catch { /* Non-JSON tool text isn't a stable identifier. */ }
+      try { collect(JSON.parse(value), depth + 1); } catch { /* Non-JSON text is not a stable identifier. */ }
+    } else if (Array.isArray(value)) {
+      for (const item of value) collect(item, depth + 1);
     } else if (typeof value === 'object') {
+      if (value.error || value.isError || value.is_error || value.success === false || ['error', 'failed'].includes(value.status)) return;
       for (const [key, item] of Object.entries(value)) {
-        // resumedAgentId: the reviewer a follow-up resumed (Claude Code), so a further follow-up to it is counted too.
-        if (['agent_id', 'agentId', 'resumedAgentId', 'task_name', 'agent_name'].includes(key) && typeof item === 'string') aliases.push(item);
-        else if (['content', 'text', 'result', 'structuredContent'].includes(key) || Array.isArray(value)) collect(item, depth + 1);
+        if (['agent_id', 'agentId', 'resumedAgentId', 'task_name', 'agent_name'].includes(key)) {
+          if (typeof item === 'string' && item.trim() && item !== '__proto__') {
+            aliases.add(item);
+            if (key !== 'task_name' && key !== 'agent_name') ids.add(item);
+          }
+        } else if (['output', 'content', 'text', 'result', 'structuredContent', 'response'].includes(key)) collect(item, depth + 1);
       }
     }
   }
-  collect(response);
-  if (!aliases.length) return;
-  transact(payload.cwd || process.cwd(), true, (state) => {
-    const [, token, role] = req.marker;
-    const admitted = Object.values(state.phases).some((g) => g.rounds.some((r) => [r, ...(Array.isArray(r.retakes) ? r.retakes : [])]
-      .some((x) => x.token === token && own(x.used, role))));
-    if (!admitted) throw new Error('No admitted review to record');
-    for (const alias of aliases) if (alias !== '__proto__') state.agents[alias] = true;
-  });
+  collect(payload.tool_response);
+  if (!aliases.size) return;
+  const cwd = payload.cwd || process.cwd();
+  const matches = candidates(cwd, req);
+  if (matches.length > 1) throw new Error('Review target matches multiple worktrees');
+  transact(cwd, true, (state) => {
+    const { token, role } = req.marker;
+    const used = admission(state, token)?.seat.used;
+    const receiptId = receiptIdOf(payload);
+    if (!used || !own(used, role) || (req.codex && receiptId && used[role].receiptId !== receiptId)) {
+      throw new Error('No admitted review to record');
+    }
+    // A late Post must not move an already reassigned reviewer back a round.
+    const key = ticketKey(state, req.marker);
+    const latest = state.reviewTargets?.[key] || req.marker;
+    for (const alias of aliases) {
+      // Echoing a launch name must not turn it into a cross-branch ID.
+      if (req.codex) bindTarget(state, alias, latest, !ids.has(alias) && state.reviewTargets?.[alias]?.local);
+      else state.agents[alias] = true;
+    }
+  }, matches[0]);
 }
 
 function status({ cwd = process.cwd() } = {}) {
@@ -497,7 +684,9 @@ function main() {
       parsed = true;
       if (!payload || typeof payload !== 'object') throw new Error('Invalid review hook payload');
       if (payload.hook_event_name === 'PostToolUse') {
-        try { recordAgent(payload); } catch (error) { process.stderr.write(`Review agent tracking failed: ${error.message}\n`); }
+        try { recordAgent(payload); } catch (error) {
+          process.stderr.write(`Review agent tracking failed after launch: ${error.message}. Do not relaunch. Check review-budget status.\n`);
+        }
       } else {
         const result = checkReview(payload);
         if (!result.allowed) deny(result.reason);
@@ -512,5 +701,6 @@ function main() {
   });
 }
 
-module.exports = { beginRound, extendLimit, retakeRound, runCommand, checkReview, recordAgent, status, main };
+module.exports = { beginRound, extendLimit, retakeRound, runCommand, checkReview, recordAgent, status, main,
+  CODEX_REVIEW_TOOLS, CLAUDE_REVIEW_TOOLS, reviewSignals, tickets };
 if (require.main === module) main();

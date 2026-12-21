@@ -1031,9 +1031,7 @@ function renderInjection(record, meta, file, { limit = INJECT_LIMIT, reply = 150
   const head = [
     `[context-handoff] 直前の${reasonLabel(meta.reason)}の前の会話の記録です（会話記録からプログラムで抜き出したもの。要約ではありません）。`,
     `記録の全文: ${file}`,
-    agent === 'codex'
-      ? '細部と古い指示はこのファイルを読んでください。要約と食い違うときは、この記録を優先してください。'
-      : '細部と古い指示はこのファイルを Read で読んでください。要約と食い違うときは、この記録を優先してください。',
+    '再開時は、必要な箇所を読み、目的・判断理由・保留事項を今の案件・枝・差分、最新の合意と実物に照らしてください。撤回済みの案や解決済みの課題を戻さず、別作業の許可を転用しないでください。同じ範囲の有効な承認は取り直しません。',
     `作業ディレクトリ: ${record.cwd || meta.cwd || '-'} / ブランチ: ${record.branch || '-'}`,
     '',
   ].join('\n');
@@ -1232,6 +1230,15 @@ async function codexEvent(input, event) {
   const fileOf = (sessionId, ext) => path.join(storeRoot(), key, `${safeName(sessionId)}${ext}`);
   const marker = path.join(storeRoot(), 'clear-markers', `${key}.json`);
   const readable = transcriptKind(input.transcript_path) === 'codex';
+  // A warning is diagnostic only. Stop stdout must stay empty and a missing
+  // transcript cannot be substituted by the latest file of another session.
+  if (input.agent_id && event === 'PreCompact') return;
+  if (!readable && (event === 'PreCompact' || event === 'Stop' || (event === 'SessionStart' && input.source === 'compact'))) {
+    const stage = { PreCompact: 'save', Stop: 'marker', SessionStart: 'restore' }[event];
+    const reason = input.transcript_path ? 'unreadable transcript_path' : 'missing transcript_path';
+    process.stderr.write('context-handoff: ' + stage + ' skipped (' + reason + ')\n');
+    return;
+  }
   const save = async (meta) => {
     const record = await readCodexRollout(meta.transcriptPath);
     const file = fileOf(meta.sessionId, '.md');
@@ -1275,7 +1282,10 @@ async function codexEvent(input, event) {
       return;
     }
     if (!saved || saved.sessionId === input.session_id || !(Date.now() - Number(saved.at) <= CODEX_MARKER_MAX_AGE_MS)) return;
-    if (transcriptKind(saved.transcriptPath) !== 'codex') return;
+    if (transcriptKind(saved.transcriptPath) !== 'codex') {
+      process.stderr.write('context-handoff: restore skipped (unreadable marked transcript_path)\n');
+      return;
+    }
     fs.unlinkSync(marker);
     await restore({ sessionId: saved.sessionId, transcriptPath: saved.transcriptPath, cwd: saved.cwd, reason: 'clear' });
   }
@@ -1298,6 +1308,8 @@ async function main() {
     try {
       await codexEvent(input, event);
     } catch (error) {
+      const stage = { PreCompact: 'save', Stop: 'marker', SessionStart: 'restore' }[event] || 'event';
+      process.stderr.write('context-handoff: ' + stage + ' failed (see local errors.log)\n');
       logError(event, error);
     }
     return;
