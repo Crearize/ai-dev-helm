@@ -1232,6 +1232,15 @@ async function codexEvent(input, event) {
   const fileOf = (sessionId, ext) => path.join(storeRoot(), key, `${safeName(sessionId)}${ext}`);
   const marker = path.join(storeRoot(), 'clear-markers', `${key}.json`);
   const readable = transcriptKind(input.transcript_path) === 'codex';
+  // A warning is diagnostic only. Stop stdout must stay empty and a missing
+  // transcript cannot be substituted by the latest file of another session.
+  if (input.agent_id && event === 'PreCompact') return;
+  if (!readable && (event === 'PreCompact' || event === 'Stop' || (event === 'SessionStart' && input.source === 'compact'))) {
+    const stage = { PreCompact: 'save', Stop: 'marker', SessionStart: 'restore' }[event];
+    const reason = input.transcript_path ? 'unreadable transcript_path' : 'missing transcript_path';
+    process.stderr.write('context-handoff: ' + stage + ' skipped (' + reason + ')\n');
+    return;
+  }
   const save = async (meta) => {
     const record = await readCodexRollout(meta.transcriptPath);
     const file = fileOf(meta.sessionId, '.md');
@@ -1275,7 +1284,10 @@ async function codexEvent(input, event) {
       return;
     }
     if (!saved || saved.sessionId === input.session_id || !(Date.now() - Number(saved.at) <= CODEX_MARKER_MAX_AGE_MS)) return;
-    if (transcriptKind(saved.transcriptPath) !== 'codex') return;
+    if (transcriptKind(saved.transcriptPath) !== 'codex') {
+      process.stderr.write('context-handoff: restore skipped (unreadable marked transcript_path)\n');
+      return;
+    }
     fs.unlinkSync(marker);
     await restore({ sessionId: saved.sessionId, transcriptPath: saved.transcriptPath, cwd: saved.cwd, reason: 'clear' });
   }
@@ -1298,6 +1310,8 @@ async function main() {
     try {
       await codexEvent(input, event);
     } catch (error) {
+      const stage = { PreCompact: 'save', Stop: 'marker', SessionStart: 'restore' }[event] || 'event';
+      process.stderr.write('context-handoff: ' + stage + ' failed (see local errors.log)\n');
       logError(event, error);
     }
     return;

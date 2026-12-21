@@ -414,19 +414,15 @@ Step 4 では、変更内容で決まる体制（統合レビュアー・反証�
 
 ### サブエージェントのモデル切り替え
 
-サブエージェント利用時は、依頼内容に応じて利用する AI モデルを切り替えます。2026-10 時点のベンチマークとトークン費用の比較で、Claude Opus 5.5 は Fable 5.1 を全項目で上回り単価は 4 割、GPT-6.1 Sol はコーディングで GPT-6 Astra に並び費用は約 1/5 でした。そのため計画・設計と文書レビューは Opus 5.5 / GPT-6.1 Sol で行い、Fable 5.1 / GPT-6 Astra は難所への格上げに限ります。最終品質レビューは、不具合の原因究明とセキュリティで差がある GPT-6 Astra を Codex で維持します。Claude は Opus / Sonnet 5.5 以降だけを使い、Haiku と旧版は使いません。Codex は GPT-6 Luna を使わず、最も軽い作業も `gpt-6.1-sol` / `low` とします。根拠の数値は [harness-runtime.md](shared/documents/harness-runtime.md) にあります。
+作業に合わせて [モデルと effort の対応表](shared/documents/harness-runtime.md) を使います。利用できる版と effort を先に確認し、使えないときは影響を知らせます。
 
-| ハーネス | 計画・設計 | 設計・計画のレビュー | 探索・純粋な文書確認 | 実装 | 見た目・編集判断を要する制作 | quality-check レビュアー・コードレビュー・制作時デザインレビュー |
-|---------|-----------|---------------------|------|------|------|----------------------------------------|
-| Claude Code | `model: opus`（難所のみ `fable`） | `model: opus` | `model: sonnet` | `model: sonnet`（判断タスクのみ `opus`） | `model: opus` | `model: opus` |
-| Codex | `gpt-6.1-sol` / `high`（難所のみ `gpt-6-astra`） | `gpt-6.1-sol` / `high` | `gpt-6.1-sol` / `low` | `gpt-6.1-sol` / `medium` | `gpt-6.1-sol` / `high` | `gpt-6-astra` / `high` |
-| Cursor | Claude Opus 5.5（難所のみ Fable 5.1） | Claude Opus 5.5 | Claude Sonnet 5.5 | Claude Sonnet 5.5（判断タスクのみ Claude Opus 5.5） | Claude Opus 5.5 | Claude Opus 5.5 |
-
-`opus` / `sonnet` は Anthropic API ではその系列の最新版を指します（クラウド事業者経由などの例外は harness-runtime.md）。Cursor 独自のモデル（Composer 等）は使いません。
-
-Claude Code の Task ツールの `model` パラメータは短縮エイリアス（`fable` / `opus` / `sonnet` / `haiku`）のみを受理するため、テンプレートでは `claude-opus-5-5` などのフル ID ではなく短縮名で指定します。別名が旧版に解決される環境（クラウド事業者側での固定や `ANTHROPIC_DEFAULT_OPUS_MODEL` 等の上書き）では 5.5 のモデル ID を明示してください。また、テンプレートのモデル表はスキル内のモデル選択ガイド（例: subagent-driven-development の Model Selection 節）より優先されます。
-
-Claude Code / Codex はサブエージェントごとのモデルをテンプレート（`CLAUDE.md` / `AGENTS.md`）で明示指定しています。Codex は OpenAI 系モデル専用のため、Opus / Sonnet など Claude 系モデルへの切り替え対象外です。Cursor は呼び出しごとに動的なモデル選択が可能なため、タスク種別に応じた選択基準を `.cursorrules` に定義しています。
+| 作業 | Codex | Claude Code / Cursor | effort |
+|---|---|---|---|
+| 探索 | Sol 6.2 | Sonnet 5.6 | low |
+| 設計済みの実装 | Sol 6.2 | Sonnet 5.6 | medium |
+| 設計・文書レビュー・最終品質レビュー | Astra 6.3 | Opus 5.6 | high |
+| ハーネス・権限・移行等の重要な判断とレビュー | Astra 6.3 | Fable 5.2 | xhigh |
+| 上記で解けない難所のみ | Astra 6.3 | Fable 5.2 | max |
 
 計画の実行は、**親の直接実装と必要な委譲から選べます**。親がどのモデルでも直接実装でき、独立した作業の並列化やコンテキスト分離に利益がある場合にサブエージェントを使います。計画・引き継ぎ・再探索・統合・手戻りを含む総労力で判断し、実装方法を選ぶためだけの確認は追加しません。
 
@@ -440,19 +436,23 @@ Claude Code / Codex はサブエージェントごとのモデルをテンプレ
 
 自動テスト（単体・結合）では、モードに関係なく製品が呼ぶ AI を実際に呼ばず、実際の応答を記録したスタブを使います。AI を使う動線は、システムテスト・E2E で実 AI を少なくとも 1 回通します（quality-policy §3）。
 
+### 実行環境の診断
+
+`npx @crearize/ai-dev-helm runtime-check --dir .` は本体・作業ツリーと CLI の版、実体、Codex のフックの信頼と有効性、スキルの読込元、モデルと effort、AGENTS.md のバイト数を点検します。任意の `--session <rollout.jsonl>` でその会話の最後の実行権限と圧縮後の復帰を照合できます。診断は会話本文を出力せず、実行権限や信頼を変更しません。0 は構成一致または対象外、1 は不一致、2 は検査不能です。起動の実績は該当ブランチで `review-budget status` の `used` を確認します。
+
 ### レビュー起動の制御と Codex 設定の更新
 
 `init` は Claude Code / Codex に共通の `review-budget.cjs` と起動前フックを配布します。レビュー開始前に一巡を予約し、返されたロール別の起動情報を依頼文に付けます。回数は Git common directory に保存され、セッション再開やツール切り替えではリセットされません。起動情報の使い回しと上限超過を拒否し、実装・探索の起動は数えません。上限は自動では延長されません。オーナーが会話で承認した後に限り、エージェントが `review-budget extend` で足します（状態ファイルを手で消したり編集したりしません）。
 
-Codex には `.codex/agents/helm-*.toml`（designer / doc-reviewer / implementer / visual-producer / explorer / reviewer）と、指定漏れ時の `gpt-6.1-sol` / medium の既定を生成します。旧版が配布したまま変更されていないエージェント定義と、旧既定値 `gpt-5.6-terra` は新しい値へ更新し、独自に変更したものは保持します。モデル指定は実行環境の利用可能一覧を正とし、Astra が利用できない環境で自動的に品質レビューを下位モデルへ落とすことはしません。再初期化は既存の独自指示を残して管理ブロックを更新します。
+Codex には `.codex/agents/helm-*.toml`（designer / doc-reviewer / implementer / visual-producer / explorer / reviewer）と、指定漏れ時の `gpt-6.2-sol` / medium の既定を生成します。旧版が配布したまま変更されていないエージェント定義と、旧既定値 `gpt-5.6-terra` / `gpt-6.1-sol` は新しい値へ更新し、独自に変更したものは保持します。モデル指定は実行環境の利用可能一覧を正とし、Astra が利用できない環境で自動的に品質レビューを下位モデルへ落とすことはしません。再初期化は既存の独自指示を残して管理ブロックを更新します。
 
 ### 会話の記録の引き継ぎ（context-handoff、Claude Code・Codex）
 
 `init` は `.claude/hooks/context-handoff.cjs` を配り、`.claude/settings.json` の `PreCompact`・`SessionStart`（compact / clear）・`SessionEnd`（clear）・`Stop` に登録します。コンパクトと `/clear` の直前に、ユーザーの指示の原文・質問への回答・直近のやり取り・変更したファイル・git と PR の操作を会話記録からプログラムで抜き出して `~/.claude/context-handoff/` に保存し、直後にその要点（1 万文字未満）と記録の場所を文脈に戻します。秘密情報らしい文字列（URL の中のパスワード、よくあるトークンの形）は `[REDACTED]` に置き換えて保存します。文脈が 30 万トークンを超えると、区切りで `/clear` してよいことを画面に知らせます。環境変数 `AI_DEV_HELM_HANDOFF=off` で止められます。長い会話を、やり取りを失わずに整理するための仕組みです（フックから `/clear`・`/compact` は起こせないので、打つのはユーザーです）。Codex を使う導入先には、同じ本体を `.codex/hooks/context-handoff.cjs` に配り、`.codex/hooks.json` の `PreCompact`・`SessionStart`（compact / clear）・`Stop` に登録します（記録は `~/.codex/context-handoff/`、戻す要点は Codex の上限の 2,500 トークン以内。新しい 3 件は Codex の起動時の確認で信頼します）。詳細は [harness-hooks.md](shared/documents/harness-hooks.md) の「会話の記録の引き継ぎ」。
 
-### 質問と作業依頼のガード（owner-guard、Claude Code）
+### 質問と作業依頼のガード（owner-guard、Claude Code・Codex）
 
-`init` は `.claude/hooks/owner-guard.cjs` を配り、`.claude/settings.json` の `PreToolUse`（`AskUserQuestion`）と `Stop` に登録します（3.8.0）。質問の各問いの header の先頭に区分（`業務` `客先` `費用` `資源` `取消` `範囲` `本番` `差異` `設計` `延長` `テスト` `その他`）が無いとき、`業務` `客先` `範囲` の問いに「（調べたもの: …）」が無いとき、最後に予約した quality・production のレビューが上限の内なのに `延長` を聞いたとき（X1 の停滞などは `延長:停滞` 等で聞ける）に差し戻し、`テスト` には「無料・副作用なし・30 分以内なら聞かずに実施」の注意を出します。最後の応答でユーザーに操作を頼んだとき（「実行してください」等。`[本人の操作]` と理由が無いとき）も差し戻します。AI のうっかり防止で、読めない入力は通します。Codex・Cursor には登録せず、同じ規則を文章（development-policy §1.0 の 9）で守ります。詳細は [harness-hooks.md](shared/documents/harness-hooks.md) の「質問と作業依頼のガード」。
+`init` は `.claude/hooks/owner-guard.cjs` を配り、`.claude/settings.json` の `PreToolUse`（`AskUserQuestion`）と `Stop` に登録します（3.8.0）。質問の各問いの header の先頭に区分（`業務` `客先` `費用` `資源` `取消` `範囲` `本番` `差異` `設計` `延長` `テスト` `その他`）が無いとき、`業務` `客先` `範囲` の問いに「（調べたもの: …）」が無いとき、最後に予約した quality・production のレビューが上限の内なのに `延長` を聞いたとき（X1 の停滞などは `延長:停滞` 等で聞ける）に差し戻し、`テスト` には「無料・副作用なし・30 分以内なら聞かずに実施」の注意を出します。最後の応答でユーザーに操作を頼んだとき（「実行してください」等。`[本人の操作]` と理由が無いとき）も差し戻します。AI のうっかり防止で、読めない入力は通します。3.10.0 から Codex でも `.codex/hooks/owner-guard.cjs` を登録し、`title` と `Stop` を検査します。質問時のフックを確認できない場合は送信前に `question-check` に質問 JSON を渡します。詳細は [harness-hooks.md](shared/documents/harness-hooks.md) の「質問と作業依頼のガード」。
 
 詳細と起動例は [harness-runtime.md](shared/documents/harness-runtime.md)。レビューの別名への偽装、親自身の思考内レビュー、外部 CLI、無効化したフックや改ざんまで防ぐセキュリティ境界ではありません。フックを信頼・有効化した実行環境で使用してください。
 
@@ -497,7 +497,7 @@ Codex には `.codex/agents/helm-*.toml`（designer / doc-reviewer / implementer
 `~/.claude/settings.json` に以下を安全にマージします。
 
 - **破壊的コマンドのブロック**: プロジェクトレベルと同じブロックリスト
-- **モデル設定**: `claude-opus-5-5`（メインセッションは計画・設計を担当。Opus 5.5 より前のモデルは使わない）
+- **モデル設定**: `opus`（Claude Code 2.1.354 以降で Opus 5.6 への解決を確認）
 - **Effort Level**: `high`（環境変数で `max` も設定）
 - **思考モード**: 常時有効（`alwaysThinkingEnabled: true`）
 
@@ -532,11 +532,11 @@ Cursor はコードベースでの設定が困難なため、推奨ルールを�
 
 `CODEX_HOME` が指定されていればその配下、なければ `~/.codex/config.toml` に以下を安全にマージします（TOML フォーマット）。
 
-- **モデル**: `gpt-6.1-sol`（既存設定は保持、`--upgrade-model` で強制上書き）
+- **モデル**: `gpt-6.3-astra`（既存設定は保持、`--upgrade-model` で強制上書き）
 - **推論レベル**: `model_reasoning_effort = "high"`
 - **承認ポリシー**: `approval_policy = "on-request"`
 - **サンドボックス**: `sandbox_mode = "read-only"`（プロジェクトごとに `workspace-write` 等へ昇格可能）
-- **サブエージェント既定**: `gpt-6.1-sol` / `medium`（既存値は保持。旧既定値 `gpt-5.6-terra` のままなら更新）
+- **サブエージェント既定**: `gpt-6.2-sol` / `medium`（既存値は保持。旧既定値 `gpt-5.6-terra` / `gpt-6.1-sol` のままなら更新）
 - **コマンド保護**: 対応する `rules/ai-dev-helm-safety.rules` を配布。接頭辞一致による保護であり、任意のシェル表記すべてを判定するものではありません
 
 変更前にバックアップを作成します。現行CLIが認識しない旧 `[[rules]]` は、旧配布内容と一致する項目だけ移行し、独自項目は削除せず手動移行の警告を出します。独自に変更したエージェント定義・安全ルールも保持します。
@@ -714,7 +714,7 @@ your-project/
 | `.cursorrules` | Cursor が参照するプロジェクト設定ファイル |
 | `AGENTS.md` | Codex CLI が会話開始時に読み込む設定ファイル（プロジェクトルートからチェーンマージ） |
 | `.claude/settings.json` | Claude Code のフック設定。品質チェック未実施のマージ（main への取り込み）をブロックするフックや、質問と作業依頼のガード（owner-guard。`PreToolUse` の `AskUserQuestion` と `Stop`）など |
-| `.claude/hooks/` / `.codex/hooks/` | 品質ゲートフック本体（`quality-gate.cjs`）とレビューの回数制御（`review-budget.cjs`）。コンパクト・`/clear` の前後で会話の記録を保存して戻す `context-handoff.cjs` も入る。`.claude/hooks/` には、質問の区分とユーザーへの作業依頼を見る `owner-guard.cjs`（Claude Code だけ）も入る。Node 製のため Windows / macOS / Linux で同一動作（`jq` 等の外部ツール不要） |
+| `.claude/hooks/` / `.codex/hooks/` | 品質ゲートフック本体（`quality-gate.cjs`）とレビューの回数制御（`review-budget.cjs`）。コンパクト・`/clear` の前後で会話の記録を保存して戻す `context-handoff.cjs` も入る。`.claude/hooks/` には、質問の区分とユーザーへの作業依頼を見る `owner-guard.cjs`も入り、Codex にも同じ本体を配布する。Node 製のため Windows / macOS / Linux で同一動作（`jq` 等の外部ツール不要） |
 | `.codex/config.toml` | Codex のプロジェクトローカル設定（approval/sandbox） |
 | `.codex/hooks.json` | Codex のフック設定。PreToolUse の品質ゲートは、有効な `.quality-check-passed` がないと main へのマージ・直接 push をブロック。ほかに review-budget と context-handoff（`PreCompact`・`SessionStart`・`Stop`） |
 | `.claude/rules/` | Claude Code が自動読み込みするコーディングルール |

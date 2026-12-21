@@ -93,9 +93,11 @@ git worktree add "${WORKTREE_PATH}" "${BRANCH_NAME}"
 
 作成後は対象 worktree に移動し、以降の変更はその中だけで行う。
 
-**手元のコミット**: ツールの機能（`EnterWorktree` など）で作った worktree は、手元の HEAD ではなくリモートの既定ブランチから始まることがある。push していないコミットを前提にする作業では、作る前に `git rev-parse HEAD` を控え、作った後に worktree の中で `git merge-base --is-ancestor <控えた SHA> HEAD` を確かめる。含まなければ `git merge --ff-only <控えた SHA>`、枝分かれしていれば控えた SHA から作り直す。
+`EnterWorktree` 等はリモートの既定ブランチから始まる場合がある。未 push 分が必要なら作成前に `git rev-parse HEAD` を控え、作成後に対象内で `git merge-base --is-ancestor <控えた SHA> HEAD` を確認。含まなければ `git merge --ff-only <控えた SHA>`、分岐済みなら控えた SHA から作り直す。
 
-**スキルのリンク**: `.claude/skills` 等は `.gitignore`（`/.claude/skills` など）で追跡対象外にしているリンクのため、worktree には引き継がれない。作成後に worktree の中で `npx -y @crearize/ai-dev-helm@<version> link-skills` を実行する（`<version>` は `.ai-dev-helm.json` の `version`。導入済みの版に固定する。無いリンクだけを作る。Windows は junction）。リンクが無いと配布スキルが読まれない。`.ai-dev-helm.json` の `skillTargets` で置き先を宣言した木は、置き先を git で追跡している実ディレクトリなので worktree に引き継がれ、`link-skills` は要らない（すべての木を宣言していれば実行しなくてよい）。
+clone 直後、追加した worktree、更新後の本体で各々 `npx -y @crearize/ai-dev-helm@<version> link-skills` を実行する（`<version>` は `.ai-dev-helm.json` の `version`。導入済みの版に固定する。`skillTargets` を全て宣言してもローカルリンクは Git に含まれない）。
+
+新しいセッションで Claude の `.claude/skills/<名前>`、Codex の検出先と不足分の `.agents/skills/<名前>` が同じ worktree の `SKILL.md` を示すか確かめる。競合は上書きしない。
 
 ---
 
@@ -190,7 +192,7 @@ elif [ -f package.json ]; then
 fi
 ```
 
-本体の `node_modules` を借りる（ジャンクション・シンボリックリンクなど）と、pnpm のワークスペースではパッケージごとに要り、ワークスペースのリンクと `pnpm exec` の CLI が本体のチェックアウトの版になる。借りたものは製品のコードの検証には使わない（作業ツリーで install するか、CI の結果で確かめる）。
+本体の `node_modules` を借りると pnpm のワークスペースリンクや `pnpm exec` が本体の版を指す。製品の検証には対象で install した依存か CI を使う。
 
 ### Gradle（worktree 作成時にはビルドしない）
 
@@ -248,13 +250,15 @@ worktree 内で E2E テスト、ブラウザ検証、開発サーバー起動が
 マージ / PR 作成 / 破棄の判断は `superpowers:finishing-a-development-branch` スキルに従う。
 PR がマージされた、または作業を破棄する判断をしたら、下の確認を済ませてから worktree とブランチを削除する。
 
+削除直前に本体から `npx -y @crearize/ai-dev-helm@<version> integrate-check --before-remove --dir ".worktrees/<worktree-name>"` を実行する。対象の `skip-worktree`・`assume-unchanged` に隠れた変更を検査する。終了 0 かつ `integrate-check: OK` と下の確認が必須。判定不能や NG ならフラグと作業ツリー、枝を残す（X3）。
+
 ```bash
 git worktree remove ".worktrees/<worktree-name>"
 git worktree prune
 git branch -d "<branch-name>"   # マージ済みを確認してから削除。破棄時のみ -D を使用
 ```
 
-その worktree を作業ディレクトリにしたセッション（Claude Code・Codex など）から消すと、Windows ではフォルダーが使用中のため、登録と中身だけが消えて空のフォルダーが残る（`git worktree list` に出なければ登録は外れている）。空のフォルダーは、そのセッションを終えた後に、メインチェックアウトで起動したセッションか利用者が消す。無理に消さない。
+Windows で使用中の worktree を消すと空のフォルダーが残ることがある。`git worktree list` から外れ、使用中のセッションが終了した後に、本体側から空を確認して削除する。
 
 **Windows で削除に失敗する場合**（`node_modules` の長いパスなど）。確認（下）を済ませた後に、対象は `.worktrees/<name>` の中だけにする。
 

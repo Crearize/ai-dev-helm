@@ -45,7 +45,7 @@ AI が行います。オーナーの作業はありません。
 ### ハーネスの更新の PR の quality-check
 
 - 完了条件に「`upgrade --verify` が終了コード 0」を入れる。
-- レビューの対象は、三者マージしたファイル・衝突を直したファイルとブロック（記録の `resolved by hand`）・宣言（`.ai-dev-helm.json`）の変更・導入先の補足ファイル（`documents/development/project/`）・記録の `Warnings` に出た、管理ブロックの中で読み替えた製品の行だけ（読み替えの書き戻しは管理ブロックの中だけで、配布の文は照合で新版と一致を確かめる）。照合で「新版と一致」と分かったファイルは、配布元の quality-check で確認済みなので見ない。共通コンテキストは `--record` の記録からこの範囲を作る。対象が無ければ（すべて新版と一致）、Step 4 は統合レビュアー 1 体が記録と宣言だけを確かめる。
+- レビューの対象は、三者マージしたファイル・衝突を直したファイルとブロック（記録の `resolved by hand`）・宣言（`.ai-dev-helm.json`）の変更・製品側の手修正・devDependency と lockfile・導入先の補足ファイル（`documents/development/project/`）・記録の `Warnings` に出た、管理ブロックの中で読み替えた製品の行だけ（読み替えの書き戻しは管理ブロックの中だけで、配布の文は照合で新版と一致を確かめる）。照合で「新版と一致」と分かったファイルは、配布元の quality-check で確認済みなので見ない。共通コンテキストは `--record` の記録からこの範囲を作る。対象が無ければ（すべて新版と一致）、Step 4 は統合レビュアー 1 体が記録と宣言だけを確かめる。
 - 「宣言で外したものの配布元の変更」の一覧をレビュアーに渡し、取り込みの要否を見る。
 - 更新の PR の品質チェックとマージは、`upgrade` を実行した作業ツリーを作業ディレクトリにしたセッションで行う。セッションは起動した場所の hook（`.claude/settings.json` の登録と `.claude/hooks/` の本体など）で動くので、本体のチェックアウト（更新前の版のまま）で起動したセッションでは古い hook（導入先の独自のゲートを含む）が効き、新しい版の hook なら通るマージを止めることがある。止まったときは、止めた hook のメッセージを読み、そのゲートが新しい版では無くなった・変わったものであることを確かめる（新しい版にも同じゲートがあり、その理由で止まっているなら、セッションを替えずにその理由を解消する）。そのうえで、フラグ（`.quality-check-passed`）の `commit`・作業ツリーの HEAD・PR の HEAD が一致することを確かめてから、その作業ツリーで起動したセッションでマージし直す。作業ツリーの依存（本体の `node_modules` を借りるとき）と後始末は `worktree-parallel` スキルの Step 4・Step 7（その作業ツリーで起動したセッションから作業ツリーを消すと、Windows では空のフォルダーが残る。そのセッションを終えた後に消す）。
 
@@ -118,6 +118,14 @@ node <配布元>/bin/cli.js harness-inventory --dir <導入先> --baseline <比�
 ```
 
 JSON を導入先の外へ保存します。Windows PowerShell 5.1 では `> file.json`（既定 UTF-16）を避け、`| Set-Content -Encoding utf8 -LiteralPath <保存先.json>` を使います。診断はファイルを読み、raw SHA-256 と BOM・改行正規化後の SHA-256 を返します。導入先を書き換えません。`AGENTS.override.md` / `CLAUDE.local.md` / `.claude/CLAUDE.md` / `.claude/CLAUDE.local.md`、親ディレクトリ・ユーザー共通の指示、設定から参照される任意の外部 hook は自動解決しないので、使う導入先では実際の読込元を確認します。
+
+## 3.10.0 の更新
+
+1. `upgrade --plan` で配布元と一致する更新と、製品固有の手修正・未解決・除外を分ける。削除済みスキルの名前を `git grep` し、`.gitattributes`・lint 除外・製品文書・スキル・分離された節への参照も確認する。lint と整形から除く品質記録は直下の `/.quality-check-report.json` と `/.quality-check-passed` だけ。追記後も同じ lint を流す。
+2. `upgrade --record <記録先>` の後に保留を解消し `upgrade --verify` と再計画を行う。clone 直後、新しい worktree、取り込み後の本体でそれぞれ `link-skills` を実行する。実体と `skillTargets` を維持し、Claude の一段のリンク、Codex の発見用リンクを作る。製品の実体・別のリンクとの衝突は上書きせず解消する。
+3. Codex の旧配布の review-budget 登録は同じ位置で移行し、owner-guard を末尾に足す。独自の登録は `hook-selftest` の不足名を調べる。本体の登録と作業先のスクリプトの版を揃え、変更された登録と実体を確認して信頼し直す。古い作業先は新しい版を取り込むまで検証済みに含めない。新旧が混じる更新 PR は独立した同一版のチェックアウトで検査し、製品の枝でのレビュー使用記録はその枝で確認する。
+4. 新しい会話で `runtime-check --dir .` を使い、`hooks/list`・`skills/list`・モデル・設定を確認する。実際の権限と圧縮後の復帰は任意の `--session <この作業先の rollout.jsonl>` で検査。既存会話への反映は仮定しない。新しいモデル・effort は [harness-runtime.md](harness-runtime.md) に従い、保持された独自指定は個別に確認する。
+5. 製品の必須テストは指定工程で、指定がなければレビュー前に完了。最新の CI が必要なら障害中・中断中のまま統合しない。セキュリティ担当の選定は `step1-special.md` に従う。
 
 ## 版ごとの補足
 
@@ -222,7 +230,7 @@ JSON を導入先の外へ保存します。Windows PowerShell 5.1 では `> fil
 - `upgrade` は、導入先が変えていないものを、空になったフォルダーごと消す（`skills/` と `skillTargets` の置き先の中だけ）。導入先が変えたファイルは残して一覧に出す（`kept (gone from the release, edited by the product)`）ので、要る内容を補足ファイル（`documents/development/project/`）か製品の文書へ移してから消す。
 - 導入先の独自の参照を直す: ルート規則の製品の節・製品の文書・独自の skill が上の 11 個を指していれば、外すか、残った文書への参照に替える。消えた skill の補足ファイル（`documents/development/project/<名前>.md`）は読まれなくなるので、要る内容を製品の文書へ移して消す。`exclude` の `"part": "log-design"` は残っていても止まらない（不要なので消してよい）。
 - worktree を片付ける前に、その worktree にしか無いファイル（`git worktree remove` が拒まずに消す ignore 済みのファイルを含む）を確かめるようになった（`worktree-parallel` Step 7、`finishing-a-development-branch`）。
-- 方針文書を、読む場面で分けた。`harness-runtime.md` から `harness-hooks.md` へ移したのは「効く範囲と限界」「会話の記録の引き継ぎ（context-handoff）」「質問と作業依頼のガード（owner-guard）」。`development-policy.md` §1.0「承認後の進め方」6〜8 の手順の全文（X4 の手順・順序 B・スピードモード・リモートなし・本番への反映）は `after-approval-cases.md` へ移した。§1.0 の番号は変わらない。製品の文書・skill が移った内容を元の文書の名前で指していれば、指す先を替える。製品の区切り（`ai-dev-helm:local`）は自分で移す: `harness-runtime.md` の移った節の中に置いたものは、更新後にファイルの末尾へ移るので、`harness-hooks.md` の同じ節へ。`development-policy.md` の移った手順のそばに置いたものは、知らせなしに §1.0 の節の末尾へ移るので、`after-approval-cases.md` へ。
+- 方針文書を、読む場面で分けた。`harness-runtime.md` から `harness-hooks.md` へ移したのは「効く範囲と限界」「会話の記録の引き継ぎ（context-handoff）」「質問と作業依頼のガード（owner-guard）」。`development-policy.md` §1.0「承認後の進め方」6〜8 の手順の全文（X4 の手順・順序 B・スピードモード・リモートなし・本番への反映）は `after-approval-cases.md` へ移した。§1.0 の番号は変わらない。製品の文書・skill が移った内容を元の文書の名前で指していれば、指す先を替える。製品の区切り（`ai-dev-helm:local`）は、移動前の位置にかかわらず内容を読んで移し先を決める。フックの説明は `harness-hooks.md`、モデルや予約は `harness-runtime.md`、§1.0 全体の補足は `development-policy.md`、分離された個別手順は `after-approval-cases.md` に置く。複数の話題は分け、製品の文書からの節名・リンクも確認する。
 - `quality-check` の手順を、読む場面ごとのファイルに分けた（`references/step4-fix.md`・`step4-cycle2.md`・`step4-resume.md`・`step1-special.md`・`step6-exceptions.md`）。補足ファイル（`documents/development/project/quality-check.md`）・製品の文書・独自の skill が `step4-review.md`・`step0-step1.md`・`step5-step6.md`・`reviewer-prompts.md` の節を指していれば、`SKILL.md` の表で今のファイルを確かめて直す。
 - 毎回読む共通ブロック（ルート規則の `harness` と `skills`）を、合わせて約 18,500 字から約 9,000 字にした（`harness` は約 17,500 字から約 6,700 字）。規則は変えず、場面で読む文書・skill へ移した。節の名前が変わったので（`Language Setting`・`Critical Rules`・`Autonomy Principles` などは無くなった）、製品の文書や skill が旧い節の名前を指していれば直す。ブロックの中を製品が書き換えていると衝突になりやすい: 製品だけの行はブロックの外（製品の節）へ移してから新しいブロックを採り、`--resolve` する。区切りの無いルート規則（3.6.0 以前）に製品の `## Environment`・`## Language`・`## Quality Check` の節があると、自動では囲めず保留になる: 案内どおり手で 1 回囲む。
 - skill の一覧はこの表 1 つにまとめた。ツールが一覧に出さない skill もあるので、表が入口になる。製品が自分で足した skill は、ブロックの外の製品の節に書く。

@@ -159,6 +159,14 @@ yargs(hideBin(process.argv))
           type: 'number',
           describe: 'Cycle number (1-based; not used with --merge-only)',
         })
+        .option('prompts', { type: 'string', requiresArg: true, describe: 'Generate separate reviewer instructions from a private request JSON for the existing --cycle and --out' })
+        .option('reviewed-merge-only', { type: 'boolean', describe: 'Check a completed review against an updated base before the first quality flag (requires --cycle and --out)' })
+        .check((argv) => {
+          if ([argv.mergeOnly, argv.reviewedMergeOnly, argv.checkUntracked, argv.prompts !== undefined].filter(Boolean).length > 1 ||
+              (argv.since !== undefined && !argv.mergeOnly)) return 'Choose one quality-context mode. Only --merge-only takes --since.';
+          if ((argv.reviewedMergeOnly || argv.prompts !== undefined) && !argv.out) return 'Pass --out of the existing context pack';
+          return true;
+        })
         .option('merge-only', {
           type: 'boolean',
           default: false,
@@ -187,6 +195,29 @@ yargs(hideBin(process.argv))
     },
     (argv) => {
       const { buildContextPack, checkUntrackedReviewGap, checkMergeOnly } = require('../lib/quality-check-context');
+      if (argv.prompts !== undefined || argv.reviewedMergeOnly) {
+        const options = { dir: process.cwd(), cycle: argv.cycle, baseRef: argv.base, outDir: argv.out };
+        try {
+          if (argv.prompts !== undefined) {
+            const { generateReviewPrompts } = require('../lib/review-prompts');
+            console.log(JSON.stringify(generateReviewPrompts({ ...options, prompts: argv.prompts }), null, 2));
+          } else {
+            const { checkReviewedMergeOnly } = require('../lib/quality-check-context');
+            const r = checkReviewedMergeOnly(options);
+            if (r.same) console.log('reviewed-merge-only: YES - re-run the mechanical checks, finish Step 5 and check untracked files before pushing and before recording the first flag.');
+            else {
+              for (const file of r.paths) console.log('  ' + file);
+              console.log('reviewed-merge-only: NO - run the quality-check as usual.');
+              process.exitCode = 1;
+            }
+          }
+        } catch (err) {
+          console.error('Error: ' + err.message);
+          if (argv.reviewedMergeOnly) console.error('No verdict: run the quality-check as usual.');
+          process.exitCode = 2;
+        }
+        return;
+      }
       if (argv.mergeOnly) {
         try {
           const r = checkMergeOnly({ dir: process.cwd(), since: argv.since, baseRef: argv.base });
@@ -313,13 +344,14 @@ yargs(hideBin(process.argv))
     'integrate-check',
     'Read-only pre-check of the remote-less integration, run in the feature worktree: the main checkout is on the trunk with no tracked change, the trunk is an ancestor, nothing there stands at a path the feature adds, and no skip-worktree / assume-unchanged file there is one the feature changes (exit 0 OK, 1 problems found, 2 error; the last line is the verdict). Changes nothing',
     (yargs) => yargs
-      .option('main', { type: 'string', demandOption: true, describe: 'The checkout that has the trunk open (a relative path is resolved against the current directory)' })
+      .option('before-remove', { type: 'boolean', describe: 'Check the worktree given by --dir for hidden index changes before removing it. Does not remove anything.' })
+      .option('main', { type: 'string', describe: 'The checkout that has the trunk open (a relative path is resolved against the current directory)' })
       .option('trunk', { type: 'string', default: 'main', describe: 'Trunk branch name' })
       .option('dir', { type: 'string', describe: 'Feature worktree', default: process.cwd() }),
     (argv) => {
       try {
         const { integrateCheck } = require('../lib/integrate-check');
-        const result = integrateCheck({ dir: argv.dir, main: argv.main, trunk: argv.trunk });
+        const result = integrateCheck({ dir: argv.dir, main: argv.main, trunk: argv.trunk, beforeRemove: argv.beforeRemove });
         console.log(result.lines.join(String.fromCharCode(10)));
         process.exitCode = result.exitCode;
       } catch (error) {
@@ -394,6 +426,28 @@ yargs(hideBin(process.argv))
         console.error('Error: ' + error.message);
         process.exitCode = 1;
       }
+    }
+  )
+  .command(
+    'question-check',
+    'Check a question payload on stdin before sending it (0 accepted, 1 denied, 2 unreadable)',
+    (yargs) => yargs,
+    () => {
+      const guard = require('node:path').join(__dirname, '..', 'templates', 'hooks', 'owner-guard.cjs');
+      const child = require('node:child_process').spawnSync(process.execPath, [guard, '--check'], { stdio: 'inherit' });
+      process.exitCode = child.status ?? 2;
+    }
+  )
+  .command(
+    'runtime-check',
+    'Check Codex configuration, hook trust and skill discovery for this checkout. Optionally compare one local rollout.',
+    (yargs) => yargs
+      .option('dir', { type: 'string', describe: 'Project root', default: process.cwd() })
+      .option('session', { type: 'string', requiresArg: true, describe: 'Explicit rollout JSONL file for this project' }),
+    async (argv) => {
+      const result = await require('../lib/runtime-check').runRuntimeCheck({ dir: argv.dir, session: argv.session });
+      console.log(result.lines.join('\n'));
+      process.exitCode = result.exitCode;
     }
   )
   .command(
@@ -482,7 +536,7 @@ yargs(hideBin(process.argv))
       }
     }
   )
-  .demandCommand(1, 'Please specify a command: init, upgrade, render, personal, lint, quality-context, harness-inventory, link-skills, integrate-check, hook-selftest, codex-trust, quality-report, or review-budget')
+  .demandCommand(1, 'Please specify a command: init, upgrade, render, personal, lint, quality-context, harness-inventory, link-skills, integrate-check, hook-selftest, codex-trust, runtime-check, question-check, quality-report, or review-budget')
   .strict()
   .help()
   .version(require('../package.json').version)

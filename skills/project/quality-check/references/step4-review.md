@@ -4,7 +4,7 @@
 
 ## Step 4: 体制レビュー（スピードモードを除き必須）
 
-**レビュー起動前の受付**: `documents/development/harness-runtime.md` を読み、配布済みの `node .claude/hooks/review-budget.cjs begin --phase quality --roles ...`（配布の写しを使い Codex のみなら `.codex`）で、今回のロール一式を一度だけ予約する。返された各 `markers` の行を対応するレビュアーの prompt / message の先頭に置く。起動名に `reviewer` を含める。再検証・既存レビュアーへの追加依頼も新しい一巡として予約する。上限拒否時は自己延長・名前変更・別CLI起動で回避しない（オーナーの承認後だけ `review-budget extend` を使う）。
+**レビュー起動前の受付**。`documents/development/harness-runtime.md` に従い、対象枝で `node .claude/hooks/review-budget.cjs begin --phase quality --roles ...`（Codex のみなら `.codex`）を一度だけ実行する。再検証や既存レビュアーへの新しい審査依頼にも新しい一巡が要る。上限拒否を自己延長・改名・別 CLI で回避しない（オーナーの承認後だけ `review-budget extend` を使う）。
 
 **上限の対象はレビューのみ**: Step 2〜3 の失敗で Step 4 を実施しなかった工程はレビュー回数に数えない。実装・探索・通常テストはこの上限では止めず、原因に基づく修正と再実行を続ける。工程番号 `total_cycles` とレビュー一巡の `round` を区別し、予約の phase / round を該当サイクルの `notes` に記録する。
 
@@ -14,13 +14,7 @@ Step 1「レビュー体制の決定」で決めた体制（統合レビュア�
 
 ### 使用モデル（必須）
 
-レビューはpush/merge可否を直接左右するため、**必ず利用可能な最高精度モデルを明示指定して実行する**。デフォルト（メイン会話のモデル継承）に任せないこと。役割によってモデルを下げない。
-
-| ハーネス | モデル指定方法 |
-|---------|---------------|
-| Claude Code | Taskツールの `model` パラメータに `opus`（Opus 5.5 以降）を明示指定（別名のみ受理しフルIDは不可。別名が旧版に解決される環境は `harness-runtime.md` を参照） |
-| Codex | サブエージェントに `model = "gpt-6-astra"` / `model_reasoning_effort = "high"` を明示指定 |
-| Cursor | サブエージェント起動時に Claude Opus 5.5 を優先指定。Codex GPT-6 Astra high はベンダー多様性のための代替肢。Opus 5.5 より前の Claude・Haiku・GPT-6 Luna は使わない |
+`harness-runtime.md` の品質レビューの指定を全員に適用する。通常は Astra 6.3 または Opus 5.6 の high、ハーネス・権限など重要な変更は Astra 6.3 または Fable 5.2 の xhigh、難所だけ max。ツールごとの指定方法と利用可否は同文書に従う。
 
 ### レビュー対象ガイドライン
 
@@ -95,11 +89,11 @@ Step 1「レビュー体制の決定」で決めた体制（統合レビュア�
 
 #### 4-1. 体制を並列でサブエージェント実行
 
-Step 1 で決まったレビュアーのサブエージェントを Agent ツールで**同時に**起動する。各サブエージェントには「使用モデル（必須）」のとおり最高精度モデルを明示指定する。各サブエージェントには専用の一時ディレクトリを1つ割り当てて指示文に書く（共有 scratchpad の直下を使わせない）。
+4-0 の記入後、対象枝で `quality-context --prompts <依頼仕様.json> --cycle <N> --out <scratchpad>/quality-check` を実行する。予約の消費・起動・共通資料の再生成は行わない。依頼仕様は保護された一時領域に JSON で書き、本文をシェルに展開しない。
 
-指示文は役割別のテンプレートを使う。先頭の「共通コンテキスト」節と末尾の「全レビュアー共通の観点」「一時ディレクトリの規則」は全役割で共通とする。
-
-役割別のテンプレート・「全レビュアー共通の観点」・「一時ディレクトリの規則」は [reviewer-prompts.md](reviewer-prompts.md) にある。
+- 必須の `reservation` に `begin` または `retake` の出力全体、`roles` にその役割ごとの対象・重点・該当ガイドを書く。例は `"roles":{"integrated-reviewer":{"scope":"full","focus":["文書整合"],"guides":[".github/review-docs.md",".github/review-performance.md",".github/review-requirements.md"]}}`。全差分は `full`、修正差分は `fix`。重点に起動しなかった専門家の観点と追加観点を含める。該当なしは空配列。
+- `fix` では `previous_findings` に直前の工程の `cycle-1/findings.json` などを指定する（`--out` 基準）。任意で全体・担当別の `notes` に補足、全体の `survivors` に同一セッション内で得た生存台帳（`mutant, decision, category, reason, memo_linked` の配列）を指定する。台帳は QA にだけ渡す。
+- [reviewer-prompts.md](reviewer-prompts.md) と [step4-cycle2.md](step4-cycle2.md) から生成された `files` の各本文を先頭の `markers` 行ごと渡し、専用の `scratch` を割り当てた全員を並列起動する。Codex の起動名は各 `task_names`。対象枝で `status` の使用記録を照合する。
 
 #### 4-2. 指摘の統合
 
@@ -113,6 +107,7 @@ Step 1 で決まったレビュアーのサブエージェントを Agent ツー
 5. 統合レビュー結果を出力
 6. `git status` を実測し、レビュアー由来の残留ファイル（検証 probe 等）がないことを確認する
 7. 統合指摘一覧を `<scratchpad>/quality-check/cycle-<N>/findings.json`（`Finding` オブジェクトの配列。`id` を付ける）に書く（次サイクルの共通コンテキストの項目 7 の入力。`.quality-check-report.json` の `cycles[].findings` と同じ内容）。`findings.json` はコーディネータ自身が 4-2 で書くものに限り、外部から受け取ったファイルは使わない（レビュアーへの指示文に転記されるため）
+8. 最新工程で全員から対象差分への結果を受領し、4-3 で Step 4 の完了条件を満たしたときだけ、同じ工程の `cycle-<N>/review-context.json` をレポートの `cycles[].reviewed_context` に写す。`result: "passed"` と `received`（受領した全員の役割名。`personas` と一致）を加える。部分取り直しは元の有効な受領分と合わせ、重複を除く。起動・印の使用だけ、結果不足、中断、打ち切り、省略、次の巡が必要な場合は完了を記録しない。前の工程の記録を流用しない。
 
 **並列レビューの最中はコミットしない**（レビュアーは共通コンテキストのスナップショットを読む。コミットや stash で作業ツリーを動かすと、レビュアーの見る差分とずれる）。
 

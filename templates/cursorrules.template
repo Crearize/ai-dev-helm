@@ -20,13 +20,13 @@ Source and details: `documents/development/development-policy.md` §1.0. Read it
 
 ## When to Ask
 
-Investigate first: code, documents, pasted materials, past conversations. Before the design is approved, ask the user only when the answer cannot be determined that way or an unexpected situation prevents reliable progress, and batch the questions into one message. Which tool to ask with, and the class each question starts with, are in "承認後の進め方" 9.
+Investigate first: code, documents, pasted materials, past conversations. Before the design is approved, ask the user only when the answer cannot be determined that way or an unexpected situation prevents reliable progress, and batch the questions into one message. Use the available question tool per "承認後の進め方" 9 and higher-priority instructions. Start every question with its class, including free-form text. Where a question hook cannot be confirmed, validate before sending with `question-check` (see `documents/development/harness-hooks.md`).
 
 After the approval, use the four classes (§1.0 "承認後の進め方" 10):
 
 - A, do it and report it: work within the approval, review rounds within the limit, free and short additional tests, automatic staging deploys that cannot affect clients or users. Changing settings or writing to a shared environment by hand is X3.
 - B, do it and report it as a safe-side deviation: only when all five conditions in "承認後の進め方" 2 hold. Widening the scope, work in speed mode and deviations no reviewer checked are never B. When in doubt, it is not B.
-- C, ask in the final message, naming what you checked: facts only the owner knows, what clients see or receive, cost, other people's accounts or resources, irreversible operations, a change of scope that is not B.
+- C, ask together at the reporting step, naming what you checked: facts only the owner knows, what clients see or receive, cost, other people's accounts or resources, irreversible operations, a change of scope that is not B.
 - D, only the user can do it (MFA, SSO, VPN): prepare everything else, then ask once, marked `[本人の操作]` with the reason. Run every other command yourself.
 
 Stop mid-way only for the exceptions X1-X8 ("承認後の進め方" 4): review limit, release, irreversible operation, a design that cannot reach its goal, a failing E2E, unknown cause, broken state, something you cannot obtain. Two of them cannot be taken back, so their limits are repeated here:
@@ -58,7 +58,7 @@ The `quality-check` skill holds the rules and `documents/development/quality-pol
 
 ## Agents and Models
 
-Choose models for subagents and delegation from the table in `documents/development/harness-runtime.md`: Claude Opus / Sonnet 5.5 or later, never Haiku, an older Claude model or GPT-6 Luna. This does not apply to model IDs that product code calls; do not rewrite those. Stay within a budget the user set (needing more is X4).
+Choose models for subagents and delegation from the table in `documents/development/harness-runtime.md`: Sol 6.2 / Sonnet 5.6 medium for planned implementation, Astra 6.3 / Opus 5.6 high for design and final review, Astra 6.3 / Fable 5.2 xhigh for high-impact decisions and reviews. Report unavailable settings. Never silently downgrade. This does not apply to model IDs that product code calls; do not rewrite those. Stay within a budget the user set (needing more is X4).
 
 ## Environment
 
