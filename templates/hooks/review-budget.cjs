@@ -505,9 +505,11 @@ function bindTarget(state, name, seat, local = false) {
 function assignReviewer(state, req, current) {
   const { marker, input, previous, target } = req;
   if (req.tool === 'spawn_agent') {
-    if (input.task_name && !parseTicket(input.task_name)) {
-      bindTarget(state, input.task_name, marker, true);
-      if (!input.task_name.includes('/')) bindTarget(state, '/root/' + input.task_name, marker, true);
+    for (const name of new Set([input.task_name, input.agent_name, input.name])) {
+      if (typeof name !== 'string' || !name.trim() || name === '__proto__' || parseTicket(name)) continue;
+      bindTarget(state, name, marker, true);
+      if (!name.includes('/')) bindTarget(state, '/root/' + name, marker, true);
+      else if (/^\/root\/[^/]+$/.test(name)) bindTarget(state, name.slice(6), marker, true);
     }
   } else {
     const aliases = state.reviewTargets || {};
@@ -581,6 +583,7 @@ function recordAgent(payload) {
   const req = request(payload);
   if (!req.candidate || !req.marker || req.conflict || req.misplaced) return;
   const aliases = new Set();
+  const ids = new Set();
   function collect(value, depth = 0) {
     if (!value || depth > 10) return;
     if (typeof value === 'string') {
@@ -591,7 +594,10 @@ function recordAgent(payload) {
       if (value.error || value.isError || value.is_error || value.success === false || ['error', 'failed'].includes(value.status)) return;
       for (const [key, item] of Object.entries(value)) {
         if (['agent_id', 'agentId', 'resumedAgentId', 'task_name', 'agent_name'].includes(key)) {
-          if (typeof item === 'string' && item.trim() && item !== '__proto__') aliases.add(item);
+          if (typeof item === 'string' && item.trim() && item !== '__proto__') {
+            aliases.add(item);
+            if (key !== 'task_name' && key !== 'agent_name') ids.add(item);
+          }
         } else if (['output', 'content', 'text', 'result', 'structuredContent', 'response'].includes(key)) collect(item, depth + 1);
       }
     }
@@ -612,7 +618,8 @@ function recordAgent(payload) {
     const key = ticketKey(state, req.marker);
     const latest = state.reviewTargets?.[key] || req.marker;
     for (const alias of aliases) {
-      if (req.codex) bindTarget(state, alias, latest);
+      // Echoing a launch name must not turn it into a cross-branch ID.
+      if (req.codex) bindTarget(state, alias, latest, !ids.has(alias) && state.reviewTargets?.[alias]?.local);
       else state.agents[alias] = true;
     }
   }, matches[0]);
