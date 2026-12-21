@@ -8,7 +8,7 @@
 
 ## E2E 用固定ポートの占有確認
 
-変更領域別ステップ適用テーブルで E2E が対象になりうる場合、本 Step 1 で固定ポート（API / frontend / DB）の LISTEN 状態と占有プロセスを確認する（`netstat -ano` / `tasklist` / `docker ps`。POSIX は `lsof -i`）。結果を `.quality-check-report.json` の `_notes` に記録する（ユーザーへの通知・確認はしない）。他プロジェクトの占有で E2E に他プロジェクトのプロセスの停止が要る場合、Step 5 はその E2E を「確認」の区分にする（test-recommendation Step 2）。`server-startup` の停止規則自体は変えない。
+変更領域別ステップ適用テーブルで E2E が対象になりうる場合、本 Step 1 で固定ポート（API / frontend / DB）の LISTEN 状態と占有プロセスを確認する（検証用 Linux 環境の `lsof` や `docker ps`）。結果を `.quality-check-report.json` の `_notes` に記録する（ユーザーへの通知・確認はしない）。`server-startup` に従い、同じ案件でも別作業・所有元不明のプロセスは保護する。隔離して指定ポートを使えなければ、その E2E は Step 5 の「確認」に分類する（test-recommendation Step 2）。
 
 ## hook の実体の差分
 

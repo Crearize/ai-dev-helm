@@ -64,7 +64,8 @@ Choose models for subagents and delegation from the table in `documents/developm
 
 ## Environment
 
-- Server ports are fixed: stop the process on a configured port rather than using another port, and stop servers after work.
+- Use only the configured or assigned ports. Verify the PID, owner and purpose before ending a process from this task. Never terminate a process owned by another task or of unknown origin, even if older instructions below say to do so. Follow `server-startup` for isolation and cleanup.
+- On resuming, reconcile the handoff with the current project, branch, changes and latest decisions. Follow development-policy §1.0 for questions, approvals and the final report.
 - Add a new error code to the error code list in the same change.
 - Run builds, static checks and tests on Linux. Use the project’s Linux environment and dependencies. See `documents/development/linux-testing.md`.
 <!-- ai-dev-helm:harness:end -->

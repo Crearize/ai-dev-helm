@@ -12,13 +12,15 @@ description: UI実装後の検証時に使用。agent-browser CLIでブラウザ
 - `agent-browser` がインストール済み（`npm install -g agent-browser && agent-browser install`）
 - フロントエンドとバックエンドが起動済み（server-startupスキル参照）
 
+- 検証専用のセッションとプロファイルを使い、普段のブラウザや別作業のタブ・設定には触れない。以下のコマンドはすべてそのセッションで実行する。
+
 ## Core Workflow
 
 ```
 open → snapshot → screenshot → 操作 → snapshot → screenshot
 ```
 
-必ず **snapshot（構造確認）と screenshot（視覚確認）の両方** を取る。
+必ず **snapshot（構造確認）と screenshot（視覚確認）の両方** を取る。客先向け画面は直近の合意・要望原文に照らし、合意済みモックや現行画面と同じ画面幅、倍率、表示データ、操作状態で最終表示を比較する。意図した変更、想定外の差分、未確認の条件を分ける。
 
 ## Quick Reference
 
@@ -104,7 +106,7 @@ agent-browser close
 ```
 
 > ブラウザプロセスを残すとプロセスが大量に残りCPUを消費する。
-> 検証が正常終了・異常終了を問わず、必ず `agent-browser close` を実行すること。
+> 正常終了・異常終了を問わず、検証用のセッションで `agent-browser close` を実行する。今回起動した子プロセスと作った一時物だけを片付け、残っていないことを確かめる。提出物や検証記録は保つ。
 
 ## ルール
 
