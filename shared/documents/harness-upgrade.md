@@ -117,7 +117,7 @@ Codex では、`.codex/hooks.json` のフックを信頼するまで、quality-g
 node <配布元>/bin/cli.js harness-inventory --dir <導入先> --baseline <比較する版の配布元>
 ```
 
-JSON を導入先の外へ保存します。Windows PowerShell 5.1 では `> file.json`（既定 UTF-16）を避け、`| Set-Content -Encoding utf8 -LiteralPath <保存先.json>` を使います。診断はファイルを読み、raw SHA-256 と BOM・改行正規化後の SHA-256 を返します。導入先を書き換えません。`AGENTS.override.md` / `CLAUDE.local.md` / `.claude/CLAUDE.md` / `.claude/CLAUDE.local.md`、親ディレクトリ・ユーザー共通の指示、設定から参照される任意の外部 hook は自動解決しないので、使う導入先では実際の読込元を確認します。
+JSON を導入先の外へ保存します。診断はファイルを読み、raw SHA-256 と BOM・改行正規化後の SHA-256 を返します。導入先を書き換えません。`AGENTS.override.md` / `CLAUDE.local.md` / `.claude/CLAUDE.md` / `.claude/CLAUDE.local.md`、親ディレクトリ・ユーザー共通の指示、設定から参照される任意の外部 hook は自動解決しないので、使う導入先では実際の読込元を確認します。
 
 ## 3.10.0 の更新
 

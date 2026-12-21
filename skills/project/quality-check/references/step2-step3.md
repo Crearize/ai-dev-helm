@@ -2,6 +2,8 @@
 
 本体の Step 2（ビルド + 静的チェック）と Step 3（ユニットテスト + テスト設計メモとの照合）に入るときに読む。
 
+Step 2〜3 のコマンドは `documents/development/linux-testing.md` の「実行環境」に従い、対象の作業ツリーと依存・設定が揃った Linux 環境で実行する。製品に既存の Linux 向け手順があれば使用する。
+
 ## Step 2: ビルド + 静的チェック（決定的チェック層）
 
 **機械判定できるものは AI レビューに委ねず、この層で決定的に落とす。** 担保すべきチェック内容のカタログは `documents/development/static-check-standard.md` を参照する。

@@ -4,6 +4,8 @@
 
 ## Step 3: ミューテーション実行手順（自動実施分・確認で実施と決まった分）
 
+事前のテストとミューテーションは `documents/development/linux-testing.md` の「実行環境」に従い、対象の作業ツリーと比較に使う Git の参照を利用できる Linux 環境で実行する。
+
 ### 前提: テストが緑であること
 
 ミューテーションはテストスイートが全て成功している状態でのみ実行する。quality-check から実行される場合はサイクル完了後（テスト緑確認後）に到達するためこの前提は満たされている。単体実行時はテストを実行して緑を確認してから起動する。今回の作業による失敗なら直してから実行する（通常の作業）。今回の作業と無関係な失敗なら実行せず、その事実を記録して最後の報告に 1 行書く（ユーザーに途中で確認しない）。
@@ -39,7 +41,7 @@
 
 同一ブランチ内での再実行（撃殺テスト追加後の再計測）では **Stryker の incremental を許可する**。
 
-初回計測は `MUTATION_INCREMENTAL` を**明示的に外して**（キャッシュなしで）行い、撃殺テスト追加後の再計測を `MUTATION_INCREMENTAL=1`（Windows は `cross-env` / `$env:`。受理値・キャッシュの仕組み・その限界は stack README「Re-measurement」を正とする）で実行する。実行時に stderr へ出る `[mutation:diff] incremental:` 行（`reusing` / `starting` / `disabled for this run` — 最後は前回キャッシュを削除できずキャッシュ無しで実行した意味）を確認し、キャッシュを再利用した計測かどうかを `mutation.incremental` に記録する（`reusing` のみ `true`。スキーマ参照）。キャッシュの再利用判定は行番号ベースであり、同一ファイルの大きな編集ではキャッシュ由来のミュータントが変更行の外に現れうる（README が明記する残存制限）。**変更行以外の行に生存が報告された場合は、フラグを外して 1 回だけ再実行して確認する** — この確認実行は `mutation.runs` に数え、上限（「実行回数の上限」）を超える場合は実行せず、該当する生存を `unresolved` として持ち越す（承認は求めない）。
+初回計測は `MUTATION_INCREMENTAL` を**明示的に外して**（キャッシュなしで）行い、撃殺テスト追加後の再計測では `MUTATION_INCREMENTAL=1` を指定する（例: `MUTATION_INCREMENTAL=1 npm run mutation:diff`）。受理値・キャッシュの仕組み・その限界は stack README「Re-measurement」を正とする。実行時に stderr へ出る `[mutation:diff] incremental:` 行（`reusing` / `starting` / `disabled for this run` — 最後は前回キャッシュを削除できずキャッシュ無しで実行した意味）を確認し、キャッシュを再利用した計測かどうかを `mutation.incremental` に記録する（`reusing` のみ `true`。スキーマ参照）。キャッシュの再利用判定は行番号ベースであり、同一ファイルの大きな編集ではキャッシュ由来のミュータントが変更行の外に現れうる（README が明記する残存制限）。**変更行以外の行に生存が報告された場合は、フラグを外して 1 回だけ再実行して確認する** — この確認実行は `mutation.runs` に数え、上限（「実行回数の上限」）を超える場合は実行せず、該当する生存を `unresolved` として持ち越す（承認は求めない）。
 
 ### 実行回数の上限
 

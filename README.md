@@ -617,7 +617,7 @@ ai-dev-helm/
 │   └── codex/README.md
 │
 └── .github/workflows/
-    ├── test.yml               # OS（ubuntu / windows / macos）× Node の行列テスト
+    ├── test.yml               # Linux の Node 各版と Gradle の検査、macOS の互換性確認
     └── publish.yml            # release-please と npm 公開
 ```
 
@@ -825,7 +825,7 @@ Cursor を選択した場合、スタック固有のコーディングルール�
 | How Work Proceeds | Issue とブランチ、設計の承認、承認後は確認しないこと、実装・テスト・quality-check |
 | When to Ask | 確認するかどうかの 4 区分、途中で止まる例外、最後の報告 |
 | Quality Check | ゲートの使い方、スピードモードの条件、数値の上書き |
-| Agents and Models / Environment | 使うモデル、ポート、エラーコード、PowerShell |
+| Agents and Models / Environment | 使うモデル、ポート、エラーコード、Linux での検査 |
 
 スキルは、その下の表の「When」に当たるときに読みます。ブロックには字数の上限があり（`lib/shared-block.test.js`）、足すときは先に移せる文が無いかを見ます。
 
@@ -964,7 +964,7 @@ stacks/python-django/
 
 ### Q: Windows で動作しますか？
 
-Node.js ベースの CLI なので、Windows / macOS / Linux すべてで動作します。シンボリックリンクの代わりに NTFS ジャンクション（管理者権限不要）を使用し、失敗時はコピーにフォールバックします。
+Windows 上でも CLI、フック、スキルのリンクを利用できます。ビルド、静的検査、テストは Linux で実行します。配布元の開発では、Docker を起動し、検査するファイルをステージして `npm run test:linux` を実行します。導入先では [Linux でのテスト](shared/documents/linux-testing.md) と案件の手順に従ってください。
 
 ### Q: 技術スタックが Next.js + Spring Boot 以外の場合は？
 

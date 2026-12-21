@@ -64,7 +64,7 @@ Choose models for subagents and delegation from the table in `documents/developm
 
 - Server ports are fixed: stop the process on a configured port rather than using another port, and stop servers after work.
 - Add a new error code to the error code list in the same change.
-- In PowerShell 5.1, `&&`, `||`, heredocs, `[ -f x ]` and `/dev/null` do not work: use `;` with `$LASTEXITCODE`, here-strings, `Test-Path` and `$null`. More: `documents/development/windows-shell.md`.
+- Run builds, static checks and tests on Linux. Use the project’s Linux environment and dependencies. See `documents/development/linux-testing.md`.
 <!-- ai-dev-helm:harness:end -->
 
 <!-- ai-dev-helm:skills:start -->

@@ -28,36 +28,24 @@ description: 開発サーバー・E2E・ブラウザ検証時に使用。既存�
 
 worktree内で作業している場合は、`worktree-parallel` スキルで渡されたポートレジストリ（メインチェックアウト直下の `.worktrees/.ports.json`）で割り当てられたポートを「プロジェクト指定ポート」として扱う。
 
+テストや動作確認に使うサーバーは `documents/development/linux-testing.md` の「実行環境」に従い、Linux 上で起動する。製品に既存の Linux 向け起動・停止手順があれば使用し、以下の確認も行う。ポートとプロセスはサーバーを起動する Linux 環境内で確認する。
+
 ## 再起動手順（必須）
 
 **サーバーを使う作業の開始時は、必ず以下の手順を順番に実行すること。**
 
 ### Step 1: 既存プロセスの停止（毎回必ず実行）
 
-起動前に**必ず**既存プロセスを確認し、動いていれば停止する。
+作業専用の Linux 環境で、対象のサーバーの PID、実行コマンドと所有者を調べる。無関係なプロセスにはシグナルを送らない。起動前に**必ず**既存プロセスを確認し、動いていれば停止する。
 この手順をスキップしてはならない。
 
-**Windows（MSYS/Git Bash）:**
 ```bash
 # ポート確認と停止
-netstat -ano | grep ":[PORT] " | grep LISTENING
-# LISTENINGがあれば → taskkill //PID <PID> //F（Git Bash では `/PID` が MSYS のパス変換で壊れるので `//` と書く。詳細は documents/development/windows-shell.md）
+lsof -nP -iTCP:[PORT] -sTCP:LISTEN
+# LISTEN しているプロセスがあれば PID を確認して kill <PID>
 ```
 
-**Windows（PowerShell）:**
-```powershell
-$connections = Get-NetTCPConnection -LocalPort [PORT] -State Listen -ErrorAction SilentlyContinue
-$connections | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object {
-  Stop-Process -Id $_ -Force
-}
-```
-
-**macOS / Linux:**
-```bash
-# ポート確認と停止
-lsof -i :[PORT]
-# プロセスがあれば → kill -9 <PID>
-```
+`lsof` を使う場合は実行環境に用意し、対象のプロセスを確認・停止できるユーザーで実行する。通常の終了処理を待っても LISTEN が残る場合は、同じ開発サーバーの PID であることを再確認し、必要な場合だけ `kill -KILL <PID>` で終了させる。ポートが空いてから次に進む。
 
 > **なぜ必須か**: 古いプロセスが残っていると、新しいプロセスが`EADDRINUSE`で起動失敗し、
 > 古い（コード変更が反映されていない）サーバーが動き続ける。
@@ -92,42 +80,17 @@ worktree内では、渡されたポートレジストリのフロントエンド
 
 ### 停止手順
 
-**Windows（MSYS/Git Bash）:**
-```bash
-netstat -ano | grep ":[PORT] " | grep LISTENING
-# LISTENINGがあれば → taskkill //PID <PID> //F //T（`//` の理由は同上）
-# 停止後は netstat -ano | grep ":[PORT] .*LISTEN" が空になることでポート解放を確認する
-```
-
-**Windows（PowerShell）:**
-```powershell
-$connections = Get-NetTCPConnection -LocalPort [PORT] -State Listen -ErrorAction SilentlyContinue
-$connections | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object {
-  Stop-Process -Id $_ -Force
-}
-```
-
-**macOS / Linux:**
-```bash
-lsof -i :[PORT] -t | xargs kill -9
-```
+起動したフロントエンドとバックエンドを終了する。各ポートに LISTEN 中のプロセスが残っていれば Step 1 の手順で対象を確認して終了させる。
 
 ### 停止確認（必須）
 
 停止後、ポートがLISTENしていないことを確認する。
 
-> **バックグラウンドで起動したラッパーを終わらせたとき**: `gradle bootRun`（`./gradlew bootRun`）・`npm run dev` などをバックグラウンドのタスクとして起動し、そのタスクを終わらせた（TaskStop・`kill` 等）だけでは、ラッパー（gradle・npm）だけが終わり、実際にポートを持つ子のプロセス（Spring Boot の JVM・Node）が残ることがある。タスクを終わらせた後も必ず下の確認でポートの LISTEN が消えたことを確かめ、残っていればその PID を上の停止手順で明示的に終了させる（Windows は `//T` 付きでプロセスの木ごと）。
+> **バックグラウンドで起動したラッパーを終わらせたとき**: `gradle bootRun`（`./gradlew bootRun`）・`npm run dev` などをバックグラウンドのタスクとして起動し、そのタスクを終わらせた（TaskStop・`kill` 等）だけでは、ラッパー（gradle・npm）だけが終わり、実際にポートを持つ子のプロセス（Spring Boot の JVM・Node）が残ることがある。タスクを終わらせた後も必ず下の確認でポートの LISTEN が消えたことを確かめ、残っていればその PID を上の停止手順で明示的に終了させる。
 
-**Windows（PowerShell）:**
-```powershell
-Get-NetTCPConnection -LocalPort [PORT] -State Listen -ErrorAction SilentlyContinue
-# 何も表示されなければ停止完了
-```
-
-**macOS / Linux:**
 ```bash
-lsof -i :[PORT]
-# 何も表示されなければ停止完了
+lsof -nP -iTCP:[PORT] -sTCP:LISTEN
+# LISTEN 中のプロセスがなければ停止完了
 ```
 
 ## チェックリスト

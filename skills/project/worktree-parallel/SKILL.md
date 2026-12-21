@@ -7,6 +7,8 @@ description: Git worktree を使った並列開発時に使用。配置・ポー
 
 導入先の補足ファイル `documents/development/project/worktree-parallel.md` があれば、その段で読む。補足ファイルは製品への当てはめ（コマンド・パス・ポート等）だけを持ち、本スキルの規則を緩めない。食い違えば本スキルが優先する。
 
+worktree の作成・管理にはチェックアウトを管理する環境の Git を使う。コマンド例は Bash で示す。
+
 ## 目的
 
 同一リポジトリ内で複数の独立タスクを並列に進める際、worktree の配置、ブランチ、ポート、環境ファイル、終了処理を統一する。
@@ -49,16 +51,9 @@ git worktree list
 
 `.worktrees/` は必ず Git 追跡対象外にする。
 
-**bash:**
 ```bash
 # パスは末尾スラッシュ付きで指定すること（ディレクトリ未作成でも正しく判定するため）
 git check-ignore -q .worktrees/ || echo ".worktrees/" >> .gitignore
-```
-
-**PowerShell:**
-```powershell
-git check-ignore -q .worktrees/
-if ($LASTEXITCODE -ne 0) { Add-Content -Path .gitignore -Value ".worktrees/" }
 ```
 
 `.gitignore` を変更した場合は、worktree 作成前にその変更をコミット対象として扱う。未追跡の worktree 内容が誤ってコミットされないことを最優先する。
@@ -67,22 +62,12 @@ if ($LASTEXITCODE -ne 0) { Add-Content -Path .gitignore -Value ".worktrees/" }
 
 ## Step 2: Worktree 作成
 
-**bash:**
 ```bash
 BRANCH_NAME="[type]/[description]-[issue-number]"
 WORKTREE_NAME="${BRANCH_NAME//\//-}"
 WORKTREE_PATH=".worktrees/${WORKTREE_NAME}"
 
 git worktree add "${WORKTREE_PATH}" -b "${BRANCH_NAME}"
-```
-
-**PowerShell:**
-```powershell
-$BranchName = "[type]/[description]-[issue-number]"
-$WorktreeName = $BranchName -replace '/', '-'
-$WorktreePath = ".worktrees/$WorktreeName"
-
-git worktree add $WorktreePath -b $BranchName
 ```
 
 既にブランチが存在する場合は `-b` を外して同じパスに追加する:
@@ -107,14 +92,8 @@ worktree ごとのポートは、**メインチェックアウト直下**の `.w
 
 worktree 内からの相対パス（`../.ports.json` など）は worktree の配置に依存して壊れやすいため、メインチェックアウトで作成時に絶対パスを控えてエージェントへ渡す。
 
-**bash:**
 ```bash
 PORT_REGISTRY="$(pwd -P)/.worktrees/.ports.json"
-```
-
-**PowerShell:**
-```powershell
-$PortRegistry = Join-Path (Get-Location).Path ".worktrees/.ports.json"
 ```
 
 ### 形式
@@ -174,6 +153,8 @@ worktree 作成後、メインチェックアウトから未追跡のローカ�
 
 worktree 作成直後に無条件で install / build を実行しない。
 
+テスト・ビルド・検証用サーバーの起動は `documents/development/linux-testing.md` の「実行環境」に従う。Linux から対象の worktree と Git の管理ディレクトリを参照でき、そのブランチと作業ツリーを認識できることを確認する。依存は検証を実行する Linux 内で用意し、製品の Linux 向けセットアップ手順があれば優先する。
+
 - **遅延セットアップ**: install は、その worktree で最初にテスト・ビルド・サーバー起動が必要になった時点で実行する。ドキュメント修正やコードリーディングのみのタスクでは実行しない
 - **キャッシュ共有**: パッケージマネージャの共有キャッシュを必ず活用する（pnpm store / npm cache / Gradle ユーザーホームキャッシュはマシン内で worktree 間共有される）
 - **フルビルドをセットアップとして実行しない**: ビルドはテスト実行やサーバー起動が要求した時点で、必要なモジュールのみ行う
@@ -192,7 +173,7 @@ elif [ -f package.json ]; then
 fi
 ```
 
-本体の `node_modules` を借りると pnpm のワークスペースリンクや `pnpm exec` が本体の版を指す。製品の検証には対象で install した依存か CI を使う。
+本体の `node_modules` を借りると pnpm のワークスペースリンクや `pnpm exec` が本体の版を指す。製品の検証には対象の Linux 環境で install した依存か、製品の Linux 向け CI を使う。異なる OS で作った `node_modules` は共用しない。
 
 ### Gradle（worktree 作成時にはビルドしない）
 
@@ -258,15 +239,7 @@ git worktree prune
 git branch -d "<branch-name>"   # マージ済みを確認してから削除。破棄時のみ -D を使用
 ```
 
-Windows で使用中の worktree を消すと空のフォルダーが残ることがある。`git worktree list` から外れ、使用中のセッションが終了した後に、本体側から空を確認して削除する。
-
-**Windows で削除に失敗する場合**（`node_modules` の長いパスなど）。確認（下）を済ませた後に、対象は `.worktrees/<name>` の中だけにする。
-
-1. `git config core.longpaths true`
-2. 失敗したら、先頭を `\\?\` にした絶対パス（`\\?\<絶対パス>\.worktrees\<name>\node_modules`）で長いパスを消す。Git Bash では `/c` がパスに変換されるため `cmd //c rmdir /s /q "\\?\<絶対パス>\.worktrees\<name>\node_modules"` と書く（PowerShell なら `Remove-Item -LiteralPath "\\?\<絶対パス>\.worktrees\<name>\node_modules" -Recurse -Force`）
-3. そのあと `git worktree remove --force ".worktrees/<name>"` と `git worktree prune` を実行する
-
-`.worktrees/<name>` の外は消さない。
+worktree の削除対象は `.worktrees/<name>` の中だけとする。空のディレクトリが残った場合は、`git worktree list` から外れ、使用中のセッションが終了し、ディレクトリが空であることを確認してから削除する。
 
 メインチェックアウト直下の `.worktrees/.ports.json` から該当 worktree の割当を削除する。
 
