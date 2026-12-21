@@ -214,14 +214,14 @@ Available tech stacks (enter numbers separated by spaces):
   .gitignore updated (7 entries added)
 
 --- Setting up AI tool configuration ---
+  claude: .claude/skills created 19 skill link(s)
+  cursor: .cursor/skills created 1 skill link(s)
 Setting up Claude Code...
-  Symlink created: .claude/skills -> ../skills
   quality-gate hook copied
   settings.json created
   CLAUDE.md created
   Claude Code setup complete
 Setting up Cursor...
-  Symlink created: .cursor/skills -> ../skills
   Rule created: backend-coding.mdc
   Rule created: frontend-coding.mdc
   .cursorrules created

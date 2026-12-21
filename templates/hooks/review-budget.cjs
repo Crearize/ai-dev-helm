@@ -41,25 +41,28 @@ const LEGACY_TOOLS = ['Agent', 'Task', ...CODEX_ACTIONS];
 const CLAUDE_REVIEW_TOOLS = Object.freeze([...LEGACY_TOOLS, 'SendMessage']);
 const CODEX_REVIEW_TOOLS = Object.freeze([...LEGACY_TOOLS,
   ...['collaboration', 'collaboration.', 'multi_agent_v1', 'multi_agent_v1.'].flatMap((p) => CODEX_ACTIONS.map((x) => p + x))]);
-// Role names without a review word, plus review words (reviewer, designReviewer, レビュー, ...).
-const REVIEW_ROLE_NAME = /(?:^|[\s_/:.-])(?:falsification-qa|security-engineer|requirements-analyst|performance-engineer)(?:$|[\s_/:.-])/i;
-const REVIEW_WORD = /\breview(?:er|ers|ing)?\b|[a-z]Review(?:er)?\b|レビュ[ーア]/;
-// A description is a review when it starts or ends with a review word. Fixing review findings and review-named artifacts are not.
-const REVIEW_ARTIFACT = /^(?:review(?:[-_]|(?=[A-Z]))(?:budget|feature|hook|tool|ui|page|screen|logic|module|service|api|settings)|review\s+(?:fix(?:es)?|follow-?ups?|comments?|findings?|feedback)\b|レビュー(?:[\s_-]?(?:機能|基盤|予算|フック|画面|ツール|ロジック|設定|コメント|結果)|の?[\s_-]?(?:指摘|対応|反映|修正)))/i;
-const FIX_LEAD = /^(?:fix(?:es|ed)?|address(?:ed|ing)?|apply|resolve[sd]?|handle|incorporate)\b/i; // acting on review output, not dispatching a reviewer
-const REVIEW_START = /^(?:(?:code|design|plan|requirements|verification|visual|integrated)[ -])?(?:review(?:er|ing)?\b|レビュ[ーア])|^(?:コード|設計|計画|要件|検証|デザイン|統合)レビュー/i;
-const REVIEW_END = /(?:\breview(?:er|ing)?|レビュー|レビュア)[\s.。]*$/i;
-// 3.7.0 (from the adopter's review patch 3): Codex names agents with underscores (integrated_reviewer); read them like hyphens.
-const isReviewName = (name) => {
-  const separated = name.replace(/_/g, '-');
-  return REVIEW_ROLE_NAME.test(separated) || REVIEW_WORD.test(separated);
-};
-function isReviewDescription(text) {
-  const d = String(text || '').trim();
-  if (!d) return false;
-  if (FIX_LEAD.test(d)) return false;
-  const rest = d.replace(/^(?:(?:code|design|plan|requirements|verification|visual|integrated|quality)[ -]|(?:コード|設計|計画|要件|検証|デザイン|統合|品質))/i, '');
-  return (REVIEW_START.test(d) && !REVIEW_ARTIFACT.test(rest)) || REVIEW_END.test(d);
+// Keep this predicate self-contained. Codex also uses it if the checkout lacks this hook.
+// Names include roles like falsification-qa and underscored Codex task names.
+// Descriptions that fix review findings or work on review-named artifacts do not start a review.
+function namesReview(names, text) {
+  const REVIEW_ROLE_NAME = /(?:^|[\s_/:.-])(?:falsification-qa|security-engineer|requirements-analyst|performance-engineer)(?:$|[\s_/:.-])/i;
+  const REVIEW_WORD = /\breview(?:er|ers|ing)?\b|[a-z]Review(?:er)?\b|レビュ[ーア]/;
+  const REVIEW_ARTIFACT = /^(?:review(?:[-_]|(?=[A-Z]))(?:budget|feature|hook|tool|ui|page|screen|logic|module|service|api|settings)|review\s+(?:fix(?:es)?|follow-?ups?|comments?|findings?|feedback)\b|レビュー(?:[\s_-]?(?:機能|基盤|予算|フック|画面|ツール|ロジック|設定|コメント|結果)|の?[\s_-]?(?:指摘|対応|反映|修正)))/i;
+  const FIX_LEAD = /^(?:fix(?:es|ed)?|address(?:ed|ing)?|apply|resolve[sd]?|handle|incorporate)\b/i;
+  const REVIEW_START = /^(?:(?:code|design|plan|requirements|verification|visual|integrated)[ -])?(?:review(?:er|ing)?\b|レビュ[ーア])|^(?:コード|設計|計画|要件|検証|デザイン|統合)レビュー/i;
+  const REVIEW_END = /(?:\breview(?:er|ing)?|レビュー|レビュア)[\s.。]*$/i;
+  const isReviewName = (name) => {
+    const separated = name.replace(/_/g, '-');
+    return REVIEW_ROLE_NAME.test(separated) || REVIEW_WORD.test(separated);
+  };
+  function isReviewDescription(text) {
+    const d = String(text || '').trim();
+    if (!d) return false;
+    if (FIX_LEAD.test(d)) return false;
+    const rest = d.replace(/^(?:(?:code|design|plan|requirements|verification|visual|integrated|quality)[ -]|(?:コード|設計|計画|要件|検証|デザイン|統合|品質))/i, '');
+    return (REVIEW_START.test(d) && !REVIEW_ARTIFACT.test(rest)) || REVIEW_END.test(d);
+  }
+  return names.some(isReviewName) || isReviewDescription(text);
 }
 const own = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 // The highest limit a phase may hold: REVIEW_LIMIT for quality and production, OTHER_MAX_LIMIT otherwise.
@@ -450,7 +453,7 @@ function request(payload) {
   const marker = ticket || markers[0];
   const names = [input.task_name, input.agent_name, input.subagent_type, input.agent_type, input.name, target]
     .filter((x) => typeof x === 'string');
-  const named = names.some(isReviewName) || isReviewDescription(input.description);
+  const named = namesReview(names, input.description);
   const misplaced = !markers.length && fields.some((text) => text.includes('HELM_REVIEW:'));
   const conflict = (spawn && /^helm_review_/.test(input.task_name) && !ticket) ||
     (targetName && /^helm_review_/.test(targetName) && !previous) ||
@@ -697,5 +700,5 @@ function main() {
 }
 
 module.exports = { beginRound, extendLimit, retakeRound, runCommand, checkReview, recordAgent, status, main,
-  CODEX_REVIEW_TOOLS, CLAUDE_REVIEW_TOOLS, tickets };
+  CODEX_REVIEW_TOOLS, CLAUDE_REVIEW_TOOLS, namesReview, tickets };
 if (require.main === module) main();

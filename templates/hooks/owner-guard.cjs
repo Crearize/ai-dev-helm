@@ -283,10 +283,16 @@ function parsed(value) {
 
 const childSource = (source) => source === 'subagent' || Boolean(source?.subagent);
 
+function failedToolResult(result) {
+  return result?.is_error === true || result?.isError === true || result?.success === false
+    || ['error', 'failed'].includes(result?.status) || Boolean(result?.error);
+}
+
 // 同じ会話の末尾だけで照合する。最後のツール使用より前の途中報告を最終文に混ぜない。
 // ツールの結果と質問への回答を越えて、そのターンで先に聞いた問いも読む。
 function lastTurn(file) {
   const asked = new Set();
+  const failedCalls = new Set();
   const parts = [];
   let final = true;
   const remember = (questions) => {
@@ -319,7 +325,12 @@ function lastTurn(file) {
     if (codex && message.type !== 'message') {
       if (message.type === 'function_call' || message.type === 'custom_tool_call') {
         final = false;
-        if (QUESTION_TOOLS.has(message.name)) remember(parsed(message.arguments ?? message.input)?.questions);
+        if (QUESTION_TOOLS.has(message.name) && !failedCalls.has(message.call_id)) {
+          remember(parsed(message.arguments ?? message.input)?.questions);
+        }
+      } else if ((message.type === 'function_call_output' || message.type === 'custom_tool_call_output')
+        && typeof message.call_id === 'string' && (failedToolResult(message) || failedToolResult(parsed(message.output)))) {
+        failedCalls.add(message.call_id);
       }
       continue;
     }
@@ -327,7 +338,12 @@ function lastTurn(file) {
     const blocks = Array.isArray(message.content) ? message.content : [];
     if (role === 'user') {
       final = false;
-      if (blocks.length && blocks.every((block) => block?.type === 'tool_result')) continue;
+      if (blocks.length && blocks.every((block) => block?.type === 'tool_result')) {
+        for (const block of blocks) {
+          if (typeof block.tool_use_id === 'string' && block.is_error === true) failedCalls.add(block.tool_use_id);
+        }
+        continue;
+      }
       for (const block of blocks) {
         const match = /^<send_user_message_question_reply>([\s\S]*)<\/send_user_message_question_reply>$/.exec(block?.text?.trim());
         if (match) remember(parsed(match[1]));
@@ -338,7 +354,7 @@ function lastTurn(file) {
     for (const block of blocks) {
       if (block?.type !== 'tool_use') continue;
       final = false;
-      if (QUESTION_TOOLS.has(block.name)) remember(block.input?.questions);
+      if (QUESTION_TOOLS.has(block.name) && !failedCalls.has(block.id)) remember(block.input?.questions);
     }
     if (!final) continue;
     const texts = typeof message.content === 'string' ? [message.content]
