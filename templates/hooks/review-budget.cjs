@@ -482,6 +482,17 @@ function candidates(cwd, req) {
   return matches;
 }
 
+// Both a relative and a canonical task name encode the original seat. Keep a
+// stable lookup for that seat even if Post only returns an opaque agent ID.
+function ticketKey(state, seat) {
+  return tickets({ roles: [seat.role], token: seat.token }, state.branch).task_names[seat.role];
+}
+
+function bindTarget(state, name, seat) {
+  state.agents[name] = true;
+  (state.reviewTargets ||= {})[name] = { token: seat.token, role: seat.role };
+}
+
 function receiptIdOf(payload) {
   return typeof payload.tool_use_id === 'string' && payload.tool_use_id.trim()
     ? digest(`${payload.session_id || ''}:${payload.tool_use_id}`) : null;
@@ -520,15 +531,18 @@ function checkReview(payload) {
       }
       if (own(seat.used, role)) throw new Error('Review seat already used; another pass requires a new round');
       if (req.codex && req.target) {
-        const previous = own(state.reviewTargets || {}, req.target) ? state.reviewTargets[req.target] : req.previous;
+        const key = req.previous && ticketKey(state, req.previous);
+        const previous = (key && state.reviewTargets?.[key]) ||
+          (own(state.reviewTargets || {}, req.target) ? state.reviewTargets[req.target] : req.previous);
         if (previous) {
           const old = admission(state, previous.token);
           if (!old || !own(old.seat.used, previous.role)) throw new Error('Unknown review target');
           if (old.round === current.round) throw new Error('Review follow-up requires a new round');
           // A reviewer may be addressed by either their canonical name or their ID.
           for (const [name, alias] of Object.entries(state.reviewTargets || {})) {
-            if (sameSeat(alias, previous)) state.reviewTargets[name] = { token, role };
+            if (sameSeat(alias, previous)) bindTarget(state, name, req.marker);
           }
+          if (key) bindTarget(state, key, req.marker);
         }
       }
       seat.used[role] = { admittedAt: new Date().toISOString(), receiptId };
@@ -576,9 +590,13 @@ function recordAgent(payload) {
     if (!used || !own(used, role) || (req.codex && receiptId && used[role].receiptId !== receiptId)) {
       throw new Error('No admitted review to record');
     }
+    // A late Post must not move an already reassigned reviewer back a round.
+    const key = ticketKey(state, req.marker);
+    const latest = state.reviewTargets?.[key] || req.marker;
+    if (req.codex) bindTarget(state, key, latest);
     for (const alias of aliases) {
-      state.agents[alias] = true;
-      if (req.codex) (state.reviewTargets ||= {})[alias] = { token, role };
+      if (req.codex) bindTarget(state, alias, latest);
+      else state.agents[alias] = true;
     }
   }, matches[0]);
 }

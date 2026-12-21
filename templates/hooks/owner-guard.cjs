@@ -108,8 +108,17 @@ function concrete(value) {
 }
 
 function hasSource(question) {
-  for (const match of question.matchAll(/（\s*調べたもの\s*[:：]([^（）\n]*)）|\(\s*調べたもの\s*[:：]([^()\n]*)\)/g)) {
-    if (concrete(match[1] ?? match[2])) return true;
+  for (const match of question.matchAll(/([（(])[ \t　]*調べたもの[ \t　]*[:：]/g)) {
+    const open = match[1], close = open === '（' ? '）' : ')';
+    const start = match.index + match[0].length;
+    let depth = 1;
+    for (let i = start; i < question.length && !/[\r\n]/.test(question[i]); i++) {
+      if (question[i] === open) depth++;
+      if (question[i] === close && --depth === 0) {
+        if (concrete(question.slice(start, i))) return true;
+        break;
+      }
+    }
   }
   return false;
 }

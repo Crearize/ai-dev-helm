@@ -105,7 +105,7 @@ feature の worktree で実行する読み取りだけのコマンドです（pu
 npx @crearize/ai-dev-helm integrate-check --main <main のチェックアウト> [--trunk main]
 ```
 
-`.claude/skills` などが無いと、配布したスキルは実行時に読まれません（`skills/` があっても同じです）。clone や `git worktree add` の直後に実行すると、無いものだけを `skills/` へのリンク（Windows は junction、それ以外は symlink）として作ります。実体のディレクトリ（コピーの運用）や動作しているリンクには触れず、その旨を報告します。切れたリンクは作り直します。`harness-inventory` も、リンクが無いランタイムを警告します。
+clone や `git worktree add` の直後は、それぞれの作業場所で `link-skills` を実行します。`skillTargets` で配置した実体は残し、Claude には `.claude/skills/<名前>`、Codex には既存の場所から検出できない分だけ `.agents/skills/<名前>` を用意します。Windows ではジャンクション、ほかの環境では相対シンボリックリンクを使います。Claude の旧全体リンクは従来の参照先を保って移行します。切れたリンクや別の場所を指すリンク、既存ファイルとの競合は上書きせず報告します。Git の初期化前に作成した場合は初期化後にも実行し、生成したリンクをローカルの除外に登録してください。
 
 ```bash
 npx @crearize/ai-dev-helm hook-selftest [--dir .]
@@ -635,7 +635,7 @@ your-project/
 ├── .cursorrules                    # Cursor のメイン設定ファイル
 │
 ├── .claude/                        # Claude Code 用ディレクトリ
-│   ├── skills -> ../skills         #   スキルへのシンボリックリンク
+│   ├── skills/                     #   各スキルのリンクと互換パス、または宣言した実体
 │   ├── rules/                      #   コーディングルール
 │   │   ├── frontend/coding.md
 │   │   └── backend/coding.md
