@@ -176,7 +176,8 @@ function validState(state, branch) {
     if (!state.reviewTargets || typeof state.reviewTargets !== 'object' || Array.isArray(state.reviewTargets)) return false;
     for (const [name, entry] of Object.entries(state.reviewTargets)) {
       const used = entry && admission(state, entry.token)?.seat.used;
-      if (!used || !own(used, entry.role) || state.agents[name] !== true) return false;
+      if (!used || !own(used, entry.role) || state.agents[name] !== true ||
+          (entry.local !== undefined && entry.local !== true)) return false;
     }
   }
   return true;
@@ -245,7 +246,7 @@ function transact(cwd, mutate, fn, selected) {
   try {
     if (selected || mutate) verifyLocation(cwd, loc);
     const state = readState(loc);
-    if (loc.target && !own(state.reviewTargets || {}, loc.target)) throw new Error('Review target changed');
+    if (loc.target && !confirmedTarget(state, loc.target)) throw new Error('Review target changed');
     const result = fn(state, loc);
     if (mutate) {
       prune(state.receipts);
@@ -476,7 +477,7 @@ function candidates(cwd, req) {
     try {
       checkDirectory(loc.root);
       const state = readState(loc);
-      if (own(state.reviewTargets || {}, req.target)) matches.push({ ...loc, target: req.target });
+      if (confirmedTarget(state, req.target)) matches.push({ ...loc, target: req.target });
     } catch { /* An unrelated or damaged ledger cannot identify an opaque ID. */ }
   }
   return matches;
@@ -488,9 +489,40 @@ function ticketKey(state, seat) {
   return tickets({ roles: [seat.role], token: seat.token }, state.branch).task_names[seat.role];
 }
 
-function bindTarget(state, name, seat) {
+function confirmedTarget(state, name) {
+  return own(state.reviewTargets || {}, name) && !state.reviewTargets[name].local;
+}
+
+function bindTarget(state, name, seat, local = false) {
+  if (!name || typeof name !== 'string' || name === '__proto__') return;
   state.agents[name] = true;
-  (state.reviewTargets ||= {})[name] = { token: seat.token, role: seat.role };
+  (state.reviewTargets ||= {})[name] = { token: seat.token, role: seat.role, ...(local ? { local: true } : {}) };
+}
+
+// Every admitted delivery, including a follow-up, has a stable key. Every
+// spelling follows the same reassignment. Only exact Post-confirmed aliases
+// may be used as opaque identifiers outside this checkout.
+function assignReviewer(state, req, current) {
+  const { marker, input, previous, target } = req;
+  if (req.tool === 'spawn_agent') {
+    if (input.task_name && !parseTicket(input.task_name)) {
+      bindTarget(state, input.task_name, marker, true);
+      if (!input.task_name.includes('/')) bindTarget(state, '/root/' + input.task_name, marker, true);
+    }
+  } else {
+    const aliases = state.reviewTargets || {};
+    const key = previous && ticketKey(state, previous);
+    const prior = (key && aliases[key]) || (own(aliases, target) ? aliases[target] : previous);
+    const old = prior && admission(state, prior.token);
+    if (!old || !own(old.seat.used, prior.role)) throw new Error('Unknown review target');
+    if (old.round === current.round) throw new Error('Review follow-up requires a new round');
+    for (const [name, alias] of Object.entries(aliases)) {
+      if (sameSeat(alias, prior)) bindTarget(state, name, marker, alias.local);
+    }
+    // A valid ticket can predate the alias index or arrive before Post.
+    if (key) bindTarget(state, key, marker, true);
+  }
+  bindTarget(state, ticketKey(state, marker), marker, true);
 }
 
 function receiptIdOf(payload) {
@@ -530,21 +562,7 @@ function checkReview(payload) {
         return { review: true, allowed: true };
       }
       if (own(seat.used, role)) throw new Error('Review seat already used; another pass requires a new round');
-      if (req.codex && req.target) {
-        const key = req.previous && ticketKey(state, req.previous);
-        const previous = (key && state.reviewTargets?.[key]) ||
-          (own(state.reviewTargets || {}, req.target) ? state.reviewTargets[req.target] : req.previous);
-        if (previous) {
-          const old = admission(state, previous.token);
-          if (!old || !own(old.seat.used, previous.role)) throw new Error('Unknown review target');
-          if (old.round === current.round) throw new Error('Review follow-up requires a new round');
-          // A reviewer may be addressed by either their canonical name or their ID.
-          for (const [name, alias] of Object.entries(state.reviewTargets || {})) {
-            if (sameSeat(alias, previous)) bindTarget(state, name, req.marker);
-          }
-          if (key) bindTarget(state, key, req.marker);
-        }
-      }
+      if (req.codex) assignReviewer(state, req, current);
       seat.used[role] = { admittedAt: new Date().toISOString(), receiptId };
       if (receiptId) state.receipts[receiptId] = { fingerprint, token, role };
       for (const alias of [req.input.task_name, req.input.agent_name, req.input.name, req.target]) {
@@ -593,7 +611,6 @@ function recordAgent(payload) {
     // A late Post must not move an already reassigned reviewer back a round.
     const key = ticketKey(state, req.marker);
     const latest = state.reviewTargets?.[key] || req.marker;
-    if (req.codex) bindTarget(state, key, latest);
     for (const alias of aliases) {
       if (req.codex) bindTarget(state, alias, latest);
       else state.agents[alias] = true;
