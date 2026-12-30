@@ -51,8 +51,35 @@ jobs:
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == '26' }}
         run: npm ci --ignore-scripts --legacy-peer-deps
 
+      # 3.11.0 (#270): one leg fetches the real Z3 (verify-design); the others run a stand-in for it.
       - name: Test
+        env:
+          AI_DEV_HELM_TEST_Z3: ${{ matrix.os == 'ubuntu-latest' && matrix.node == '24' && '1' || '' }}
         run: npm test
+
+  # 3.11.0 (#270): verify-design starts and stops processes, installs into the user's cache and loads model files by
+  # path; Windows does all three differently. Only its own suite runs here.
+  verify-design-windows:
+    name: verify-design (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          check-latest: true
+
+      - name: Install
+        run: npm ci --ignore-scripts --legacy-peer-deps
+
+      - name: Test
+        env:
+          AI_DEV_HELM_TEST_Z3: '1'
+        run: npx vitest run lib/verify
 
   # #159: runs the shipped pitest.gradle clean task (mutationDiffCleanReport)
   # in a real Gradle build against a symlink on Linux
