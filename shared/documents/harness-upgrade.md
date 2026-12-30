@@ -73,7 +73,7 @@ hook の写しの書き換え・登録の重複や欠け・Codex の gate の fa
 | `tools` / `stacks` / `skillScope` / `skills` / `projectName` | 描画の構成。配布元に無いスタック名（`custom-*`）は、エラーにせずそのスタックの部品を入れないだけ。`tools` は全導入先で claude-code・codex・cursor の 3 つを前提にする（どれも使われうるため。`init` の既定も 3 つ）。使わないツールのルート規則・hook の登録は、そのツールを起動しない限り動かないだけで害は無い |
 | `exclude` | 入れない部品（`{ "part": "lint" | "review-guides" | "superpowers" | <スキル名>, "reason": "…" }`）かパス（`{ "path": "<glob>", "reason": "…" }`）。設計ゲートが呼ぶ `formal-verification` は、`superpowers` も外すときだけ外せる（名指しで外す宣言はエラー。`skills/project/**` のような広い宣言は、このスキルにだけ効かず、警告に出る）。`skills` で選んでいなくても一緒に入る |
 | `owned` | 配布元が書かないパス（`{ "path": "<glob>", "reason": "…" }`）。既定で `documents/development/project/**` |
-| `seed` | 無いときだけ作るパス。既定で `documents/development/error-codes.md`・`naming-conventions.md`・`coding-rules/**`・`test-recommendation-ledger.md` |
+| `seed` | 無いときだけ作るパス。既定で `documents/development/error-codes.md`・`naming-conventions.md`・`coding-rules/**`・`test-recommendation-ledger.md`・`formal-verification-ledger.md` |
 | `pending` | 衝突が残ったファイル（`{ path, baseVersion }`、ルート規則のブロックは `block` 付き） |
 | `skillTargets` | スキルの木ごとの置き先（例 `{ "project": [".claude/skills"] }`）。文書とルート規則の `skills/<木>/`、ルート規則の `.claude/skills/<木>/`・`.codex/skills/<木>/`・`.cursor/skills/<木>/` は置き先に読み替えて入れる（ツールのパスは、そのツールが読む場所の置き先 — Claude は `.claude/`、Codex は `.codex/` か `.agents/`、Cursor は `.cursor/` の下 — があればそれに、無ければ 1 つ目の置き先に。3.7.3 から `.claude/skills/<木>/` と Codex の `.agents/` を足した）。置き先、または git で追跡しているファイルがあるスキルのディレクトリ（`/.claude/skills`・`/.codex/skills`・`/.cursor/skills`）は `.gitignore` に足さない（既に足された行は消さないので、要らなければ更新の PR で消す） |
 | `settings.mergeDeny` | `false` で `permissions.deny` をマージしない（下の保護ブランチの拒否も足さない。無い `permissions` / `allow` も作らない） |
@@ -118,6 +118,19 @@ node <配布元>/bin/cli.js harness-inventory --dir <導入先> --baseline <比�
 ```
 
 JSON を導入先の外へ保存します。診断はファイルを読み、raw SHA-256 と BOM・改行正規化後の SHA-256 を返します。導入先を書き換えません。`AGENTS.override.md` / `CLAUDE.local.md` / `.claude/CLAUDE.md` / `.claude/CLAUDE.local.md`、親ディレクトリ・ユーザー共通の指示、設定から参照される任意の外部 hook は自動解決しないので、使う導入先では実際の読込元を確認します。
+
+## 新しく導入したとき
+
+`init` の後、前からある機能を `formal-verification` スキルの「既存機能の一巡」で一度だけ調べます。**一巡が終わるまでを、導入の作業とします。** お金・数量、権限、状態の変化と同時操作、AI に許す操作の決まりをすべて書き出し、今の作りで守られているかを調べて、`documents/development/formal-verification-ledger.md` に記録します。見つかった問題は、一巡の中では直さず 1 件ずつ Issue にします。その間も通常の開発は止めません。
+
+終わったかどうかは台帳から決まり、`upgrade` と `upgrade --verify` が、終わっていない間だけ `Design checks` の行で知らせます（終了コードは変えません）。前の機能が無い新しい製品では、「対象なし（調べた入口）」の行と「洗い出し完了」を書いて終わりにします。
+
+## 3.11.0 の更新
+
+1. 設計ゲートの最初に、守る決まりを機械で調べる段が入る（`formal-verification`）。動きが変わる設計はすべて対象で、スピード優先でも省かない。**作業中の設計は、次に設計レビューを予約するときから当てる。** 承認済みの設計は、やり直さない。
+2. すでに導入している製品も、「新しく導入したとき」の一巡を行う。更新の PR には含めず、更新の後に別の作業として進める。
+3. Z3（約 41 MB）は、`prove`・`compatible` を初めて使うときに、利用者ごとのキャッシュに入る。製品の依存と lockfile は変わらない。CI で流す必要は無い（模型は設計のときだけ使い、git に入れない）。
+4. 製品が独自に持つ、設計や状態の全探索の検査は、守っている決まりを「設計の検査」と自動テストに移してから外す。先に外さない。
 
 ## 3.10.0 の更新
 

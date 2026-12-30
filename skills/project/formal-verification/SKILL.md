@@ -18,6 +18,7 @@ description: 設計がまとまったら、設計レビューの前に必ず使�
 
 | 段 | 読むファイル |
 |---|---|
+| ハーネスを導入した後、前からある機能を調べるとき | [references/existing-features.md](references/existing-features.md) |
 | 模型を書くとき（MUST） | [references/model-guide.md](references/model-guide.md) |
 | `unknown`（未確認）が消えないとき | [references/when-undecided.md](references/when-undecided.md) |
 | AWS の権限の設定を変える設計 | [references/aws-policy.md](references/aws-policy.md) |

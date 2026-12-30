@@ -695,6 +695,7 @@ your-project/
     ├── quality-policy.md
     ├── static-check-standard.md
     ├── test-recommendation-ledger.md   # 追加テストの永続台帳（copy-if-missing: 既存があれば上書きしない）
+    ├── formal-verification-ledger.md   # 導入前からある機能を調べた記録（copy-if-missing）
     └── coding-rules/
         ├── common-rules.md
         ├── api-design-rules.md
