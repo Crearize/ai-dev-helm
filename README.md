@@ -121,7 +121,7 @@ npx @crearize/ai-dev-helm hook-selftest [--dir .]
 npx @crearize/ai-dev-helm verify-design <模型.mjs> [<模型.mjs> …]
 ```
 
-終了コードは 0 = すべての決まりが成り立つ / 1 = 違反がある / 2 = それ以外（未確認、模型の誤り、道具の失敗）です。結果は画面と、模型と同じ場所の `<名前>.result.json`・`<名前>.result.md` に出ます。1 ファイルの上限は 60 秒・20 万状態です。Z3（約 41 MB）は `prove`・`compatible` を初めて使うときに、利用者ごとのキャッシュへ入れます。製品の依存や lockfile には何も足しません。
+終了コードは 0 = すべての決まりが成り立つ / 1 = 違反がある / 2 = それ以外（未確認、模型の誤り、道具の失敗）です。結果は画面と、模型と同じ場所の `<名前>.result.json`・`<名前>.result.md` に出ます。上限は 1 ファイル 60 秒（Z3 を初めて取得する時間は数えません）と、1 つの探索 20 万状態で、超えた分は「未確認」になります。Z3（約 41 MB）は `prove`・`compatible` を初めて使うときに、利用者ごとのキャッシュへ入れます。製品の依存や lockfile には何も足しません。
 
 ### 5. Codex のフックの信頼の確認
 
@@ -596,6 +596,7 @@ ai-dev-helm/
 │   │   ├── review-requirements.md #   要件・仕様整合性レビュー
 │   │   └── review-prompt.md    #     統合レビュー指示
 │   ├── lint/                   #   横断・汎用の事前ビルド Lint 資産（ast-grep ルール群ほか）
+│   ├── verify/z3/              #   verify-design が使う Z3 の版の固定（導入先には配らない）
 │   └── documents/              #   共通開発ドキュメント
 │       ├── development-policy.md
 │       ├── quick-checklist.md
@@ -628,7 +629,7 @@ ai-dev-helm/
 │   └── codex/README.md
 │
 └── .github/workflows/
-    ├── test.yml               # Linux の Node 各版と Gradle の検査、macOS の互換性確認
+    ├── test.yml               # Linux の Node 各版と Gradle の検査、macOS の互換性確認、Windows の verify-design
     └── publish.yml            # release-please と npm 公開
 ```
 
