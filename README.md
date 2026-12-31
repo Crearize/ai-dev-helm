@@ -105,14 +105,6 @@ feature の worktree で実行する読み取りだけのコマンドです（pu
 npx @crearize/ai-dev-helm integrate-check --main <main のチェックアウト> [--trunk main]
 ```
 
-### 4d. 作業の残り物の片付け
-
-```bash
-npx @crearize/ai-dev-helm leftovers [--clean] [--branch <枝>] [--json] [--dir .]
-```
-
-ハーネスの一時フォルダ・ブランチ・`.worktrees/` の作業ツリー・ポートの割当の残り物を、持ち主と統合済みかどうかと一緒に出します。既定は一覧だけで、何も変えません。`--clean` は、この導入先のもので、終わっていて、使用中でなく、ほかに無いファイルも無いと確かめたものだけを消します（強制の指定は使いません）。作業ツリーとそこで開いているブランチは、`--branch` で名指ししたときだけ消します。ほかの道具が作った `.worktrees/` の外の作業ツリー、持ち主の分からないもの、リモートのブランチは消しません。終了コードは 0 = 終わった / 1 = 消せないものがあって止めた / 2 = 使い方の誤り。
-
 clone や `git worktree add` の直後は、それぞれの作業場所で `link-skills` を実行します。`skillTargets` で配置した実体は残し、Claude には `.claude/skills/<名前>`、Codex には既存の場所から検出できない分だけ `.agents/skills/<名前>` を用意します。Windows ではジャンクション、ほかの環境では相対シンボリックリンクを使います。Claude の旧全体リンクは従来の参照先を保って移行します。切れたリンクや別の場所を指すリンク、既存ファイルとの競合は上書きせず報告します。Git の初期化前に作成した場合は初期化後にも実行し、生成したリンクをローカルの除外に登録してください。
 
 ```bash
@@ -120,6 +112,14 @@ npx @crearize/ai-dev-helm hook-selftest [--dir .]
 ```
 
 導入先にインストールされている quality-gate・review-budget・owner-guard の hook に、同梱の判定表（quality-gate 16 件・review-budget 6 件・owner-guard 19 件。owner-guard は登録したコマンドの形でも判定ごとに 1 件ずつ）を実行します。あわせて登録・hook の写し・スキルの写しを照合し、通った項目を `ok install:` の行で出します。失敗に数えない注意（導入先が書いた fail-open の Codex の gate の登録など）は `WARNING install:` の行で出し、終了コードは変えません。1 件でも違えば終了コード 1 です。導入先では、マニフェストの版の CLI（`npx -y @crearize/ai-dev-helm@<.ai-dev-helm.json の version> hook-selftest`）で流します。それより古い CLI では合格にしません（`documents/development/harness-upgrade.md` の更新の手順 7）。
+
+### 4d. 作業の残り物の片付け
+
+```bash
+npx @crearize/ai-dev-helm leftovers [--clean] [--branch <枝>] [--json] [--dir .]
+```
+
+ハーネスの一時フォルダ・ブランチ・`.worktrees/` の作業ツリー・ポートの割当の残り物を、持ち主と統合済みかどうかと一緒に出します。既定は一覧だけで、何も変えません。`--clean` は、この導入先のもので、終わっていて、使用中と分からず、ほかに無いファイルも無いものだけを消します（強制の指定は使いません）。Linux・macOS では、root やシステム用のアカウントのプロセスと、`ssh-agent` のように自分を隠すプロセスがどこで動いているかは分かりません。作業ツリーとそこで開いているブランチは、`--branch` で名指ししたときだけ消します。ほかの道具が作った `.worktrees/` の外の作業ツリー、持ち主の分からないもの、リモートのブランチは消しません。終了コードは 0 = 終わった / 1 = 消せないものがあって止めた / 2 = 使い方の誤り。
 
 ### 4e. 設計の検査（形式検証）
 
