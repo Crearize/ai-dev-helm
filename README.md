@@ -193,9 +193,9 @@ Select skill scope:
 | 選択肢 | 内容 |
 |--------|------|
 | All skills | 開発プロセス（superpowers）+ プロジェクト運用（project）の全スキル |
-| superpowers only | 設計・計画・委譲・ブランチの仕上げなど開発プロセスのスキルのみ |
+| superpowers only | 設計・計画・委譲・ブランチの仕上げなど開発プロセスのスキルのみ（設計の段階で呼ぶ `formal-verification` は一緒に入る） |
 | project only | 品質チェック・ブランチ管理などプロジェクト運用のスキルのみ |
-| Custom selection | superpowers は全て取り込み、project スキルを番号指定で個別選択する |
+| Custom selection | superpowers は全て取り込み、project スキルを番号指定で個別選択する（`formal-verification` は選ばなくても入る） |
 
 #### Step 4: 技術スタックの選択
 

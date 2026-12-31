@@ -36,6 +36,8 @@ Checkstyle の `SuppressWarningsFilter`、ESLint の `eslint-disable`、ast-grep
 
 **原則: 抑制の配線と歯止めのルールは1セットで設計する。** 抑制機構だけを配線し歯止めを後回しにしない（`stacks/java-springboot/lint/checkstyle/checkstyle.xml` の `SuppressWarningsFilter` / `SuppressWarningsHolder` 配線と `shared/lint/ast-grep/error-handling/` の対ルール3本が、この7点を満たした配線の実例）。
 
+**設計の模型を対象から外す**: `docs/superpowers/verification/` の `.mjs` は使い捨ての模型で、製品のコードではない（`formal-verification`）。配布の ESLint の設定には除外が入っている。製品が独自の設定を使うときは、`ignores` に `docs/superpowers/verification/**` を足す（ESLint は `.gitignore` を読まない。ast-grep は読むので不要）。
+
 ### 3-2. 未カバー分の生成
 
 事前ビルド資産がないスタック固有の必要分（例: React + Hono のような未カバー組み合わせ）は、**カタログの「チェック内容の例」を基準に ast-grep ルール等を生成**して補完する。

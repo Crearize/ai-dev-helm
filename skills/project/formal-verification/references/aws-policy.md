@@ -5,10 +5,11 @@ IAM のポリシー、S3 などのリソースのポリシー、信頼ポリシ�
 ## 無料の検査（読み取りの認証情報が既にあるとき）
 
 ```bash
-aws accessanalyzer validate-policy --policy-type <IDENTITY_POLICY|RESOURCE_POLICY|SERVICE_CONTROL_POLICY> --policy-document file://<ファイル>
+aws accessanalyzer validate-policy --profile <その製品のプロファイル> --policy-type <IDENTITY_POLICY|RESOURCE_POLICY|SERVICE_CONTROL_POLICY> --policy-document file://<ファイル>
 ```
 
 - `ERROR` と `SECURITY_WARNING` は設計で直す。ほかの指摘は、理由を書いて残してよい。
+- その製品の AWS アカウントの認証情報を、`--profile` で名指しして使う。ほかの製品・客先のものしか無ければ使わない（設計中のポリシーを、別のアカウントの呼び出しとして送らないため）。
 - 新しい認証情報を作らない。ログインや権限の追加も頼まない。認証情報が無ければ「未確認（認証情報が無い）」と書いて先へ進む。
 - 結果は手で「設計の検査」の節に写す。`verify-design` の結果には入らない。
 
