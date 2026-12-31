@@ -111,7 +111,7 @@ clone や `git worktree add` の直後は、それぞれの作業場所で `link
 npx @crearize/ai-dev-helm hook-selftest [--dir .]
 ```
 
-導入先にインストールされている quality-gate・review-budget・owner-guard の hook に、同梱の判定表（quality-gate 16 件・review-budget 6 件・owner-guard 19 件。owner-guard は登録したコマンドの形でも判定ごとに 1 件ずつ）を実行します。あわせて登録・hook の写し・スキルの写しを照合し、通った項目を `ok install:` の行で出します。失敗に数えない注意（導入先が書いた fail-open の Codex の gate の登録など）は `WARNING install:` の行で出し、終了コードは変えません。1 件でも違えば終了コード 1 です。導入先では、マニフェストの版の CLI（`npx -y @crearize/ai-dev-helm@<.ai-dev-helm.json の version> hook-selftest`）で流します。それより古い CLI では合格にしません（`documents/development/harness-upgrade.md` の更新の手順 7）。
+導入先にインストールされている quality-gate・review-budget・owner-guard の hook に、同梱の判定表（quality-gate 16 件・review-budget 6 件・command-guard 8 件・owner-guard 19 件。owner-guard は登録したコマンドの形でも判定ごとに 1 件ずつ）を実行します。あわせて登録・hook の写し・スキルの写しを照合し、通った項目を `ok install:` の行で出します。失敗に数えない注意（導入先が書いた fail-open の Codex の gate の登録など）は `WARNING install:` の行で出し、終了コードは変えません。1 件でも違えば終了コード 1 です。導入先では、マニフェストの版の CLI（`npx -y @crearize/ai-dev-helm@<.ai-dev-helm.json の version> hook-selftest`）で流します。それより古い CLI では合格にしません（`documents/development/harness-upgrade.md` の更新の手順 7）。
 
 ### 4d. 作業の残り物の片付け
 
@@ -324,7 +324,10 @@ Available options:
   4) Claude Code: keep a conversation record across /compact and /clear (context-handoff)
      Copy the hook to ~/.claude/hooks and register it with --scope=global (quiet in projects that register their own)
 
-Select options (space-separated): 1 2 3 4
+  5) Claude Code: look at risky commands before they run (command-guard)
+     Copy the hook to ~/.claude/hooks and register it with --scope=global (quiet in projects that register their own)
+
+Select options (space-separated): 1 2 3 4 5
 ```
 
 | 選択肢 | 何が起きるか |
@@ -333,6 +336,7 @@ Select options (space-separated): 1 2 3 4
 | 2) Cursor | 推奨ルールをクリップボードにコピー（Cursor の設定画面に手動で貼り付け） |
 | 3) Codex | `~/.codex/config.toml` に安全デフォルト（approval_policy / sandbox_mode / model）と破壊的コマンド拒否 `[[rules]]` をマージ（既存設定は自動バックアップ） |
 | 4) context-handoff | `~/.claude/hooks/context-handoff.cjs` に写し、`~/.claude/settings.json` に `--scope=global` で登録（各イベント 1 回。再実行で重ならない）。導入先でないプロジェクトでも、コンパクトと `/clear` の前後で会話の記録を残す。プロジェクト側に登録があるプロジェクトでは何もしない |
+| 5) command-guard | 危ないコマンドの検査を、同じ形で `~/.claude/` に入れる（判断に使う `context-handoff.cjs` の本体も写す）。導入先でないプロジェクトにも効く |
 
 **ブロックされるコマンドの例:**
 - `rm -rf /`, `rm -rf ~`, `rm -rf .`
@@ -480,6 +484,10 @@ Codex には `.codex/agents/helm-*.toml`（designer / doc-reviewer / implementer
 ### 質問と作業依頼のガード（owner-guard、Claude Code・Codex）
 
 `init` は `.claude/hooks/owner-guard.cjs` を配り、`.claude/settings.json` の `PreToolUse`（`AskUserQuestion`）と `Stop` に登録します（3.8.0）。質問の各問いの header の先頭に区分（`業務` `客先` `費用` `資源` `取消` `範囲` `本番` `差異` `設計` `延長` `テスト` `その他`）が無いとき、`業務` `客先` `範囲` の問いに「（調べたもの: …）」が無いとき、最後に予約した quality・production のレビューが上限の内なのに `延長` を聞いたとき（X1 の停滞などは `延長:停滞` 等で聞ける）に差し戻し、`テスト` には「無料・副作用なし・30 分以内なら聞かずに実施」の注意を出します。最後の応答でユーザーに操作を頼んだとき（「実行してください」等。`[本人の操作]` と理由が無いとき）も差し戻します。AI のうっかり防止で、読めない入力は通します。3.10.0 から Codex でも `.codex/hooks/owner-guard.cjs` を登録し、`title` と `Stop` を検査します。質問時のフックを確認できない場合は送信前に `question-check` に質問 JSON を渡します。詳細は [harness-hooks.md](shared/documents/harness-hooks.md) の「質問と作業依頼のガード」。
+
+### 危ないコマンドの検査（command-guard、Claude Code・Codex）
+
+`init` は `command-guard.cjs` を配り、コマンドの実行の直前（Claude Code では許可の確認にも）に登録します（3.11.0）。共用の一時フォルダの他人のファイルの上書き、Docker の一括の片付け、認証情報の丸ごとの表示などは、決まった案内を返して止めます。作ったと確かめられないものの削除や、戻せない git の操作は、別の AI が判断し、問題なければそのまま進み、問題があれば理由と直し方を返します。別の AI の呼び出しは、利用者の契約の使用量を使います。`AI_DEV_HELM_COMMAND_GUARD=off` で切れます。詳細は [harness-hooks.md](shared/documents/harness-hooks.md)「危ないコマンドの検査」。
 
 詳細と起動例は [harness-runtime.md](shared/documents/harness-runtime.md)。レビューの別名への偽装、親自身の思考内レビュー、外部 CLI、無効化したフックや改ざんまで防ぐセキュリティ境界ではありません。フックを信頼・有効化した実行環境で使用してください。
 
@@ -638,6 +646,7 @@ ai-dev-helm/
 │   ├── hooks/review-budget.cjs     # レビューだけの回数制御
 │   ├── hooks/context-handoff.cjs   # コンパクト・/clear の前後の会話の記録の保存と引き継ぎ（Claude Code・Codex）
 │   ├── hooks/owner-guard.cjs       # 質問の区分・調べたもの・延長と、ユーザーへの作業依頼のガード（Claude Code）
+│   ├── hooks/command-guard.cjs     # 危ないコマンドの検査（Claude Code・Codex）
 │   └── PULL_REQUEST_TEMPLATE.md
 │
 ├── configs/                    # AI ツール別ドキュメント
@@ -672,6 +681,7 @@ your-project/
 │   ├── hooks/review-budget.cjs     #   レビューだけの回数制御
 │   ├── hooks/context-handoff.cjs   #   コンパクト・/clear の前後の会話の記録
 │   ├── hooks/owner-guard.cjs       #   質問の区分とユーザーへの作業依頼のガード
+│   ├── hooks/command-guard.cjs     #   危ないコマンドの検査
 │   └── settings.json               #   フック・権限設定
 │
 ├── .cursor/                        # Cursor 用ディレクトリ
@@ -744,9 +754,9 @@ your-project/
 | `.cursorrules` | Cursor が参照するプロジェクト設定ファイル |
 | `AGENTS.md` | Codex CLI が会話開始時に読み込む設定ファイル（プロジェクトルートからチェーンマージ） |
 | `.claude/settings.json` | Claude Code のフック設定。品質チェック未実施のマージ（main への取り込み）をブロックするフックや、質問と作業依頼のガード（owner-guard。`PreToolUse` の `AskUserQuestion` と `Stop`）など |
-| `.claude/hooks/` / `.codex/hooks/` | 品質ゲートフック本体（`quality-gate.cjs`）とレビューの回数制御（`review-budget.cjs`）。コンパクト・`/clear` の前後で会話の記録を保存して戻す `context-handoff.cjs` も入る。`.claude/hooks/` には、質問の区分とユーザーへの作業依頼を見る `owner-guard.cjs`も入り、Codex にも同じ本体を配布する。Node 製のため Windows / macOS / Linux で同一動作（`jq` 等の外部ツール不要） |
+| `.claude/hooks/` / `.codex/hooks/` | 品質ゲートフック本体（`quality-gate.cjs`）とレビューの回数制御（`review-budget.cjs`）。コンパクト・`/clear` の前後で会話の記録を保存して戻す `context-handoff.cjs` も入る。`.claude/hooks/` には、質問の区分とユーザーへの作業依頼を見る `owner-guard.cjs` と、危ないコマンドを見つける `command-guard.cjs` も入り、Codex にも同じ本体を配布する。Node 製のため Windows / macOS / Linux で同一動作（`jq` 等の外部ツール不要） |
 | `.codex/config.toml` | Codex のプロジェクトローカル設定（approval/sandbox） |
-| `.codex/hooks.json` | Codex のフック設定。PreToolUse の品質ゲートは、有効な `.quality-check-passed` がないと main へのマージ・直接 push をブロック。ほかに review-budget と context-handoff（`PreCompact`・`SessionStart`・`Stop`） |
+| `.codex/hooks.json` | Codex のフック設定。PreToolUse の品質ゲートは、有効な `.quality-check-passed` がないと main へのマージ・直接 push をブロック。ほかに review-budget・owner-guard・command-guard と context-handoff（`PreCompact`・`SessionStart`・`Stop`） |
 | `.claude/rules/` | Claude Code が自動読み込みするコーディングルール |
 | `.cursor/rules/*.mdc` | Cursor が自動読み込みするコーディングルール（glob パターンで適用ファイルを制御） |
 | `.codex/rules/` | Codex 用のコーディングルール（AGENTS.md から参照） |

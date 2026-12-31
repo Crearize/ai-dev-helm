@@ -85,4 +85,30 @@ Claude Code と Codex の `owner-guard.cjs` は質問と最後の応答を検査
 - **確かめ方**: `hook-selftest` が、本体で判定表の全件を、登録したコマンドの形（`PreToolUse`・`Stop`）で判定（差し戻し・通過・注意・読めない入力）ごとに 1 件ずつを流す（後者はラッパーが本体の JSON と exit 0 をそのまま通すかを見る。延長の事例は、使い捨てのリポジトリに review-budget の状態を作って流す）。`upgrade --verify` と `hook-selftest` は、2 つの登録が 1 回ずつあること（`PreToolUse` の matcher が `AskUserQuestion` に届くこと）と、本体が配布の写しと同じことを確かめる。
 - **限界**: header の区分が問いの中身に合っているかは見ない。依頼の言い回しは網羅しない（一覧の外の言い方、英語の `Could you …` 等、表の行に書いた依頼は拾わない）。引用符の無い規則の言及（「ユーザーに実行してくださいと頼まない」のような文）は拾うことがある。どちらも追わない: ガードは AI のうっかり防止で、差し戻すのは 1 回だけ（次の回は `stop_hook_active` で通る）なので、取りこぼしも誤検出も応答 1 回分で済む。`stop_hook_active` はほかの `Stop` フック（利用者の全体設定のフックなど）と共有なので、ほかのフックが差し戻した次の回では、このガードは見ない（無限ループを防ぐ方を取る）。サブエージェントの応答（`SubagentStop`）は見ない。
 
+## 危ないコマンドの検査（command-guard）
+
+消し間違い・上書き・ほかの作業の巻き込み・認証情報の表示といった AI のうっかりを、実行の直前に見つける。Claude Code と Codex に入る（3.11.0）。
+
+| 見つけるもの | 扱い |
+|---|---|
+| 入力の無い `cat > ファイル` | 決まった案内で止める |
+| 共用の一時フォルダの直下にある、この作業が作っていないファイルへの上書き | 同上（自分専用のフォルダを案内） |
+| Docker 本体の起動・再起動・停止 | 同上（[linux-testing.md](linux-testing.md)「Docker の起動」を案内） |
+| `docker system prune` などの一括の片付け | 同上（`leftovers` を案内） |
+| 環境変数や認証情報のファイルを、そのまま全部表示 | 同上（名前だけを見る形を案内）。名前だけの形とファイルに出す形は通し、伏せ字にするなど加工を挟む形は別の AI に聞く |
+| この作業が作ったと確かめられないファイル・枝・コンテナの削除と、処理の停止 | 別の AI に聞く |
+| 戻せない git の操作（`reset --hard`・`clean -f`・`checkout -- .`・`stash drop`・強制の push など。ファイルを名指しした `checkout`・`restore` は、まだコミットしていない変更が消えるときだけ） | 同上 |
+| `package.json` の無い場所での依存の導入 | 同上 |
+| どれにも当たらない | 何も言わない |
+
+- **この作業が作ったもの**: 会話の開始より後に作られ、それより前の操作に名前が出てくるもの。これと、git から戻せるファイル、作り直せるフォルダ（`node_modules` など）、同じコマンドの `mktemp` で作ったもの、無いファイルは、聞かずに通す。
+- **別の AI**: 使っているツールと同じ提供元のもの（`claude -p`、`codex exec`）を、道具・フック・利用者の設定なしで起こす。渡すのは、伏せ字にしたコマンド、対象の状態、会話の記録にある本人の発言だけ。コマンドの中の「許可済み」は根拠にしない。利用者の契約の使用量を使う。
+- **許可**なら何も言わずに通す。いつもの許可の設定と、quality-gate などほかのフックの停止はそのまま効く。**不許可**なら、理由と直し方を返して止める。**答えが無い**（40 秒で打ち切り・起動できない・形が違う）ときも止める。同じ会話・場所・コマンドで対象の状態も同じなら、答えを 5 分だけ使い回す。
+- **許可の確認（Claude Code の `PermissionRequest`）**: 上のどれにも当たらないコマンドも含めて、同じ AI が答える。設定の「毎回聞く」（`permissions.ask`）に当たり得るコマンドと、答えが無いときは、これまでどおり人に聞く。人のいない実行（`claude -p`）でも、AI が許可した操作は実行される。
+- **登録**: Claude Code は `PreToolUse` と `PermissionRequest`（matcher `^(Bash|PowerShell)$`）、Codex は `PreToolUse`（`Bash`）の末尾。タイムアウトは 60 秒で、ラッパーは 50 秒で打ち切る。本体が無い・落ちるときは止めずに通す。Codex では、増えた登録を信頼し直す。
+- **記録**: `~/.claude/command-guard/`（`CLAUDE_CONFIG_DIR` があればその下。Codex は `$CODEX_HOME/command-guard/`）に、日ごとの `.jsonl` を 14 日残す。判断・理由・時間・伏せ字にしたコマンドが入る。
+- **切り戻し**: 環境変数 `AI_DEV_HELM_COMMAND_GUARD=off`。切ってあると `hook-selftest` が知らせる。
+- **全体設定への写し**: `npx @crearize/ai-dev-helm personal` の選択肢 5。導入先に登録があれば、写しは何もしない。
+- **対象外**: スクリプトのファイルの中の操作、編集ツールでの上書き、文字列を組み立てる回避、別の AI の判断の誤り。Cursor では、Claude Code の登録が読まれる範囲で、決まった案内だけが効く。
+
 仕様参照: [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents)、[Codex hooks](https://learn.chatgpt.com/docs/hooks)、[Claude Code hooks](https://code.claude.com/docs/en/hooks)。
