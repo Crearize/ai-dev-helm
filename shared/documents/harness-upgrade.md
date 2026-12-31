@@ -71,7 +71,7 @@ hook の写しの書き換え・登録の重複や欠け・Codex の gate の fa
 |---|---|
 | `version` / `upgradedFrom` / `appliedAt` / `complete` / `layoutRead` | 記録した版・直前の版・適用の時刻・未導入と保留が無いか・その適用が読んだ読み替えの宣言（`skillTargets`・`reviewBudgetScript`）のハッシュ（3.7.2。宣言が変わった後の最初の実行が、管理ブロックの外の節の警告を出すため） |
 | `tools` / `stacks` / `skillScope` / `skills` / `projectName` | 描画の構成。配布元に無いスタック名（`custom-*`）は、エラーにせずそのスタックの部品を入れないだけ。`tools` は全導入先で claude-code・codex・cursor の 3 つを前提にする（どれも使われうるため。`init` の既定も 3 つ）。使わないツールのルート規則・hook の登録は、そのツールを起動しない限り動かないだけで害は無い |
-| `exclude` | 入れない部品（`{ "part": "lint" | "review-guides" | "superpowers" | <スキル名>, "reason": "…" }`）かパス（`{ "path": "<glob>", "reason": "…" }`） |
+| `exclude` | 入れない部品（`{ "part": "lint" | "review-guides" | "superpowers" | <スキル名>, "reason": "…" }`）かパス（`{ "path": "<glob>", "reason": "…" }`）。設計ゲートが呼ぶ `formal-verification` は、`superpowers` も外すときだけ外せる |
 | `owned` | 配布元が書かないパス（`{ "path": "<glob>", "reason": "…" }`）。既定で `documents/development/project/**` |
 | `seed` | 無いときだけ作るパス。既定で `documents/development/error-codes.md`・`naming-conventions.md`・`coding-rules/**`・`test-recommendation-ledger.md` |
 | `pending` | 衝突が残ったファイル（`{ path, baseVersion }`、ルート規則のブロックは `block` 付き） |
