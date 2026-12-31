@@ -322,7 +322,7 @@ const literal = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 実行されずに終わった呼び出しの結果（フックか利用者が断ったもの）。
 const NOT_RUN = /"(?:content|output|text)"\s*:\s*"(?:PreToolUse:\w+ hook error|The user doesn't want to (?:proceed|take)|Permission (?:to use|for) |[\w ]{0,40}blocked by PreToolUse hook)/;
 // 結果に名前が出たものを「作った」に数える呼び出し。一覧や、ほかの作業の報告は数えない。
-const MAKES = /mktemp|mkdtemp|mkdir|new-item|quality-context|\b(?:docker|podman)\b[^|;&]*\b(?:run|create|up)\b/i;
+const MAKES = /mktemp|mkdtemp|mkstemp|temp(?:orary)?file|mkdir|new-item|quality-context|\b(?:docker|podman)\b[^|;&]*\b(?:run|create|up)\b/i;
 const REPORTS = /"name"\s*:\s*"(?:Agent|Task|AskUserQuestion)"/; // 人やほかの AI の言葉が返るもの
 /** 会話の記録のうち、道具の呼び出しと、その結果だけを読む。読めなければ「作ったと確かめられない」になる。 */
 function readSession(ev) {
@@ -758,7 +758,7 @@ function detect(command, ev, { session, docker = runDocker }) {
       const status = at && git(at, ['-c', 'core.quotePath=false', 'status', '--porcelain', ...more, ...(paths.length ? ['--untracked-files=no', '--', ...paths] : [])]);
       if (typeof status !== 'string') return undefined;
       const lines = status.split('\n').filter(Boolean);
-      const times = lines.slice(0, 200).map((l) => lookAt(path.join(native(rootOf(at) || at), l.slice(3).replace(/^.* -> /, '').replace(/^"|"$/g, ''))).modified || '');
+      const times = lines.slice(0, 5000).map((l) => lookAt(path.join(native(rootOf(at) || at), l.slice(3).replace(/^.* -> /, '').replace(/^"|"$/g, ''))).modified || '');
       return { 場所: `${slash(at)}${known ? '' : '（会話の場所。コマンドの作業場所は分からない）'}`, 未コミットの変更: lines.length, 例: lines.slice(0, 10), 最後の変更: [...times].sort().pop(), 印: crypto.createHash('sha256').update(JSON.stringify([lines, times])).digest('hex').slice(0, 12) };
     };
     const ownBranch = (branch) => {
