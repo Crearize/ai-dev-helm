@@ -273,7 +273,7 @@ npx @crearize/ai-dev-helm init --project-name my-app --tools claude-code,codex -
 ```
 
 - `--skills` は `all` / `superpowers` / `project` / プロジェクトスキル名のカンマ区切り。`--stacks` は未指定なら、選べるスタックが 1 つのときだけそれを使う（`--yes` で複数あるときは「選ばなかった」と表示）
-- 導入済みのプロジェクト（`.ai-dev-helm.json` がある）で `init` を実行すると、`upgrade` を案内して何もせずに終わります。`--force` を付けたときだけ、3.7.0 より前と同じ再実行になります。その扱いは 2 種類です。ハーネス所有のファイル（`skills/`、`documents/development/`（既定の seed — `error-codes.md`・`naming-conventions.md`・`coding-rules/`・`test-recommendation-ledger.md` — は無いときだけ作る）、フック、Codex エージェント）は常に最新版で上書きします。利用者が編集する前提のファイル（`.claude/rules/`・`.codex/rules/`、`.github/review-*.md`、`.github/PULL_REQUEST_TEMPLATE.md`、`lint/`）は、`init` が書いた内容の sha256 を `.ai-dev-helm.json` の `files` に記録し、編集されていなければ更新、編集済み・記録なし（3.2.x からの更新など）なら上書きせず `<file>.ai-dev-helm-new` に新しい版を置いて、最後に `ACTION REQUIRED` で一覧を出します。取り込みは AI が `harness-upgrade.md` の手順で行い、オーナーの作業はありません。`*.ai-dev-helm-new` は `.gitignore` に追加されます
+- 導入済みのプロジェクト（`.ai-dev-helm.json` がある）で `init` を実行すると、`upgrade` を案内して何もせずに終わります。`--force` を付けたときだけ、3.7.0 より前と同じ再実行になります。その扱いは 2 種類です。ハーネス所有のファイル（`skills/`、`documents/development/`（既定の seed — `error-codes.md`・`naming-conventions.md`・`coding-rules/`・`test-recommendation-ledger.md`・`formal-verification-ledger.md` — は無いときだけ作る）、フック、Codex エージェント）は常に最新版で上書きします。利用者が編集する前提のファイル（`.claude/rules/`・`.codex/rules/`、`.github/review-*.md`、`.github/PULL_REQUEST_TEMPLATE.md`、`lint/`）は、`init` が書いた内容の sha256 を `.ai-dev-helm.json` の `files` に記録し、編集されていなければ更新、編集済み・記録なし（3.2.x からの更新など）なら上書きせず `<file>.ai-dev-helm-new` に新しい版を置いて、最後に `ACTION REQUIRED` で一覧を出します。取り込みは AI が `harness-upgrade.md` の手順で行い、オーナーの作業はありません。`*.ai-dev-helm-new` は `.gitignore` に追加されます
 - `.gitignore` では、`/.worktrees/` のようなルート固定の行を同じものとして扱い、旧 `reports/mutation/` は `**/reports/mutation/` に置き換えます
 
 ### 1.12.x からの移行
@@ -695,6 +695,7 @@ your-project/
     ├── quality-policy.md
     ├── static-check-standard.md
     ├── test-recommendation-ledger.md   # 追加テストの永続台帳（copy-if-missing: 既存があれば上書きしない）
+    ├── formal-verification-ledger.md   # 今ある機能を一度調べた記録（copy-if-missing）
     └── coding-rules/
         ├── common-rules.md
         ├── api-design-rules.md

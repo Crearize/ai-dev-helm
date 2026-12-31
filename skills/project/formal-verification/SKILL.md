@@ -18,6 +18,7 @@ description: 設計がまとまったら、設計レビューの前に必ず使�
 
 | 段 | 読むファイル |
 |---|---|
+| 設計の検査を受けていない、今ある機能を一度調べるとき（導入・3.11.0 への更新の後） | [references/existing-features.md](references/existing-features.md) |
 | 模型を書くとき（MUST） | [references/model-guide.md](references/model-guide.md) |
 | `unknown`（未確認）が消えないとき | [references/when-undecided.md](references/when-undecided.md) |
 | AWS の権限の設定を変える設計 | [references/aws-policy.md](references/aws-policy.md) |
