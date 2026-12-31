@@ -229,7 +229,7 @@ worktree 内で E2E テスト、ブラウザ検証、開発サーバー起動が
 ## Step 7: 完了・クリーンアップ
 
 マージ / PR 作成 / 破棄の判断は `superpowers:finishing-a-development-branch` スキルに従う。
-PR がマージされたら、起動したサーバーとコンテナを止め（compose は `down` でなく `stop`）、本体で次を流す。作業ツリー・ブランチ・ポートの割当・一時フォルダと Docker のもののうち、統合済みで、使用中と分からず、ほかに無いファイルも無いものだけを消す。Linux・macOS では、root などのプロセスは見えない。残したものは理由と一緒に出る。「聞く」は最後の 1 通でユーザーに聞く（例外 X3）。
+PR がマージされたら、起動したサーバーとコンテナを止め（compose は `down` でなく `stop`）、本体で次を流す。その作業のもの（Docker も含む）のうち、統合済みで、使用中と分からず、ほかに無いファイルも無いものだけを消す。Linux・macOS では、root などのプロセスは見えない。残したものは理由も出る。「聞く」は最後の 1 通でユーザーに聞く（例外 X3）。
 
 ```bash
 npx -y @crearize/ai-dev-helm@<version> leftovers --clean --branch "<branch-name>"
