@@ -89,7 +89,7 @@ npx @crearize/ai-dev-helm quality-context --cycle 1 --out <scratchpad>/quality-c
 npx @crearize/ai-dev-helm quality-context --cycle 2 --out <scratchpad>/quality-check
 ```
 
-quality-check Step 4 のレビュアーに渡す共通コンテキスト（`cycle-<N>/context.md`）の決定的な部分を生成します。変更ファイル一覧・差分（長い場合は `diff.patch`）・完全性の証跡・変更ファイルのスナップショット、サイクル 2 以降は前サイクルの統合指摘一覧（`findings.json`）とスナップショットからの修正差分（`fix-diff.patch`）を出力します。リポジトリ内への出力は拒否します。`--out` を省くと、呼ぶたびに OS の一時ディレクトリ配下に新しい専用のディレクトリ（`ai-dev-helm-qc-<リポジトリ名>-<ランダム>/quality-check`。POSIX では本人だけが読める）を作って書き、そのパスを `out:` の行に出します。そのため前のサイクルの出力を読むサイクル 2 以降と `--check-untracked` は、前のサイクルと同じ `--out` が必要です（無いとエラーになります）。生成物には差分全文と変更ファイルのコピーが含まれるため、共有マシンでは `--out` を保護されたディレクトリに向け、quality-check 全体の終了・中断後に削除してください。
+quality-check Step 4 のレビュアーに渡す共通コンテキスト（`cycle-<N>/context.md`）の決定的な部分を生成します。変更ファイル一覧・差分（長い場合は `diff.patch`）・完全性の証跡・変更ファイルのスナップショット、サイクル 2 以降は前サイクルの統合指摘一覧（`findings.json`）とスナップショットからの修正差分（`fix-diff.patch`）を出力します。リポジトリ内への出力は拒否します。`--out` を省くと、呼ぶたびに OS の一時ディレクトリ配下に新しい専用のディレクトリ（`ai-dev-helm-qc-<リポジトリ名>-<ランダム>/quality-check`。POSIX では本人だけが読める）を作って書き、そのパスを `out:` の行に出します。そのため前のサイクルの出力を読むサイクル 2 以降と `--check-untracked` は、前のサイクルと同じ `--out` が必要です（無いとエラーになります）。生成物には差分全文と変更ファイルのコピーが含まれるため、共有マシンでは `--out` を保護されたディレクトリに向け、マージの後（中断したときはその時点）に削除してください。`--out` を省いた分は、下の `leftovers` が消します。
 
 ### 4b. スキルのリンクの作成・確認（clone・worktree の作成後）
 
@@ -113,7 +113,15 @@ npx @crearize/ai-dev-helm hook-selftest [--dir .]
 
 導入先にインストールされている quality-gate・review-budget・owner-guard の hook に、同梱の判定表（quality-gate 16 件・review-budget 6 件・owner-guard 19 件。owner-guard は登録したコマンドの形でも判定ごとに 1 件ずつ）を実行します。あわせて登録・hook の写し・スキルの写しを照合し、通った項目を `ok install:` の行で出します。失敗に数えない注意（導入先が書いた fail-open の Codex の gate の登録など）は `WARNING install:` の行で出し、終了コードは変えません。1 件でも違えば終了コード 1 です。導入先では、マニフェストの版の CLI（`npx -y @crearize/ai-dev-helm@<.ai-dev-helm.json の version> hook-selftest`）で流します。それより古い CLI では合格にしません（`documents/development/harness-upgrade.md` の更新の手順 7）。
 
-### 4d. 設計の検査（形式検証）
+### 4d. 作業の残り物の片付け
+
+```bash
+npx @crearize/ai-dev-helm leftovers [--clean] [--branch <枝>] [--json] [--dir .]
+```
+
+ハーネスの一時フォルダ・ブランチ・`.worktrees/` の作業ツリー・ポートの割当の残り物を、持ち主と統合済みかどうかと一緒に出します。既定は一覧だけで、何も変えません。`--clean` は、この導入先のもので、終わっていて、使用中と分からず、ほかに無いファイルも無いものだけを消します（強制の指定は使いません）。Linux・macOS では、root やシステム用のアカウントのプロセスと、`ssh-agent` のように自分を隠すプロセスがどこで動いているかは分かりません。作業ツリーとそこで開いているブランチは、`--branch` で名指ししたときだけ消します。ほかの道具が作った `.worktrees/` の外の作業ツリー、持ち主の分からないもの、リモートのブランチは消しません。終了コードは 0 = 終わった / 1 = 消せないものがあって止めた / 2 = 使い方の誤り。
+
+### 4e. 設計の検査（形式検証）
 
 設計の模型（`.mjs`）を渡すと、守る決まりが起こり得るすべての場合に成り立つかを調べます。調べ方は 4 つです。`explore` は操作の順番をすべて、`enumerate` は組み合わせをすべて調べ、`prove` はどんな値でも成り立つことを、`compatible` は決まり同士が矛盾しないことを Z3 で証明します。わざと壊した設計で違反が出ることも同時に確かめるので、何も調べていない検査は合格になりません。
 

@@ -180,7 +180,7 @@ yargs(hideBin(process.argv))
         })
         .option('out', {
           type: 'string',
-          describe: 'Output directory (<scratchpad>/quality-check), must be outside the repository. Default (cycle 1 only): a new private directory under the OS temp dir; a later cycle and --check-untracked need the --out of the earlier cycle. The pack contains the full diff - protect or delete it',
+          describe: 'Output directory (<scratchpad>/quality-check), must be outside the repository. Default (cycle 1 only): a new private directory under the OS temp dir; a later cycle and --check-untracked need the --out of the earlier cycle. The pack contains the full diff - protect it, and delete it after the merge',
         })
         .option('check-untracked', {
           type: 'boolean',
@@ -277,7 +277,7 @@ yargs(hideBin(process.argv))
       }
       // 3.7.2 (#234): without --out the pack goes to a new private directory; a later cycle and --check-untracked
       // need this path as their --out (quality-check 4-0, an environment without a session scratchpad).
-      console.log(`out: ${result.outDir}${result.outDirDefaulted ? ' (a new private directory: pass it as --out to the later cycles and to --check-untracked; delete its parent when the quality-check ends)' : ''}`);
+      console.log(`out: ${result.outDir}${result.outDirDefaulted ? ' (a new private directory: pass it as --out to the later cycles and to --check-untracked; after the merge, `npx -y @crearize/ai-dev-helm@' + require('../package.json').version + ' leftovers --clean --branch <branch>` removes it)' : ''}`);
       console.log(`context: ${result.contextPath}`);
       if (result.measurementPath) console.log(`measurements: ${result.measurementPath} (helper timing and on-disk inventory; not runtime token usage)`);
       console.log(`changed files: ${result.names.length} (untracked, not part of the change: ${result.untracked.length}), diff ${result.diffLines} lines${result.diffInline ? ' (inline)' : ' -> diff.patch'}`);
@@ -361,6 +361,25 @@ yargs(hideBin(process.argv))
     }
   )
   .command(
+    'leftovers',
+    'List what earlier work left behind: temporary directories of the harness, branches, worktrees under .worktrees/ and port allocations, each with its owner and whether it is integrated. --clean removes only what is certain to be finished, nothing by force; a worktree and its branch only with --branch (exit 0 done, 1 something could not be removed, 2 error)',
+    (yargs) => yargs
+      .option('clean', { type: 'boolean', default: false, describe: 'Remove what the list calls removable. Without it nothing is changed' })
+      .option('branch', { type: 'string', requiresArg: true, describe: 'The branch of the finished work: only what belongs to it, its worktree and branch included' })
+      .option('json', { type: 'boolean', default: false, describe: 'Print the full list as JSON' })
+      .option('dir', { type: 'string', describe: 'Product directory', default: process.cwd() }),
+    (argv) => {
+      try {
+        const { lines, exitCode, ...result } = require('../lib/leftovers').leftovers({ dir: argv.dir, clean: argv.clean, branch: argv.branch });
+        console.log(argv.json ? JSON.stringify(result, null, 2) : lines.join('\n'));
+        process.exitCode = exitCode;
+      } catch (error) {
+        console.error('Error: ' + error.message);
+        process.exitCode = 2;
+      }
+    }
+  )
+  .command(
     'upgrade',
     'Update an installed product to this release: replace, three-way merge or leave each harness file, then verify nothing was left out (exit 0 complete, 1 not installed / pending, 2 error)',
     (yargs) => yargs
@@ -370,6 +389,7 @@ yargs(hideBin(process.argv))
       .option('record', { type: 'string', describe: 'Also write the record (Markdown) to this file' })
       .option('base-dir', { type: 'string', describe: 'An unpacked package of the release the manifest records (offline)' })
       .option('resolve', { type: 'string', array: true, describe: 'Mark pending paths (or CLAUDE.md#harness) resolved after merging their .ai-dev-helm-new; several at once (all are checked before anything is written)' })
+      .option('clean-leftovers', { type: 'boolean', default: false, describe: 'Also remove the leftovers of finished work that the closing list calls removable (as `leftovers --clean`)' })
       .option('project-name', { type: 'string', describe: 'Override the recorded project name' })
       .option('tools', { type: 'string', describe: 'Override the recorded tools (comma-separated)' })
       .option('stacks', { type: 'string', describe: 'Override the recorded stacks (comma-separated)' })
@@ -388,6 +408,14 @@ yargs(hideBin(process.argv))
         });
         console.log(result.lines.join(String.fromCharCode(10)));
         process.exitCode = result.exitCode;
+        // 3.11.0 (#266): told after the upgrade; it never changes the upgrade's own exit code.
+        if (!argv.plan && !argv.verify && !argv.resolve) {
+          try {
+            console.log(['', ...require('../lib/leftovers').leftovers({ dir: argv.dir, clean: argv.cleanLeftovers }).lines].join('\n'));
+          } catch (error) {
+            console.log('\nleftovers: 残り物を調べられなかった（' + error.message + '）');
+          }
+        }
       } catch (error) {
         console.error('Error: ' + error.message);
         process.exitCode = 2;
@@ -552,7 +580,7 @@ yargs(hideBin(process.argv))
       }
     }
   )
-  .demandCommand(1, 'Please specify a command: init, upgrade, render, personal, lint, quality-context, harness-inventory, link-skills, integrate-check, verify-design, hook-selftest, codex-trust, runtime-check, question-check, quality-report, or review-budget')
+  .demandCommand(1, 'Please specify a command: init, upgrade, render, personal, lint, quality-context, harness-inventory, link-skills, integrate-check, leftovers, verify-design, hook-selftest, codex-trust, runtime-check, question-check, quality-report, or review-budget')
   .strict()
   .help()
   .version(require('../package.json').version)
