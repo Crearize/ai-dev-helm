@@ -65,8 +65,9 @@ function dropHereStrings(command) {
   return out.join('\n');
 }
 // 本文がシェルのコマンドになる形: `bash <<E`（前の語と、出力の行き先・-s の引数を含む）と、`… <<E | bash`。
-const SHELL_BEFORE = /(?:^|[\n;&|({!]|\b(?:then|do|else)\s)\s*(?:(?:sudo|env|exec|time|command|[A-Za-z_]\w*=\S*)\s+)*(?:\/\S*\/)?(?:ba|z|da)?sh(?:\s+(?:-\w+(?:\s+pipefail)?|\d*>{1,2}(?:&\d|\s*[^\s&]\S*)))*(?:\s+-\w*s\w*\s[^\n;&|]*)?\s*$/;
-const SHELL_AFTER = /^[^\n;]*\|\s*(?:sudo\s+)?(?:\/\S*\/)?(?:ba|z|da)?sh(?:\s+-\w+(?:\s+pipefail)?)*\s*(?:$|[\n;&|)}>]|\d>)/;
+const SHELL = String.raw`(?:(?:(?:sudo|env|exec|time|command|nohup)(?:\s+-\w+(?:\s+\w+)?)*|timeout(?:\s+-\S+)*\s+\w+|[A-Za-z_]\w*=\S*)\s+)*(?:\/\S*\/)?(?:ba|z|da)?sh(?:\s+(?:--?\w[\w-]*(?:\s+(?:pipefail|errexit|nounset|xtrace))?|\d*>{1,2}(?:&\d|\s*[^\s&]\S*)))*(?:\s+-\w*s\w*\s[^\n;&|]*|\s+-)?\s*`;
+const SHELL_BEFORE = new RegExp(String.raw`(?:^|[\n;&|({!]|\b(?:then|do|else)\s)\s*${SHELL}$`);
+const SHELL_AFTER = new RegExp(String.raw`^[^\n;]*\|&?\s*${SHELL}(?:$|[\n;&|)}>]|\d>)`);
 /** ヒアドキュメントの本文を落とす。引用符・算術・コメントの中の << は、始まりではない（"$(cat <<E" の中は始まり）。 */
 function dropHeredocs(source, ps) {
   if (ps) return dropHereStrings(source);
@@ -102,7 +103,7 @@ function dropHeredocs(source, ps) {
       else if (top === '((' && s.startsWith('))', i)) { inside.pop(); taken = '))'; } else if (c === ')' && top === '(') inside.pop();
       else if (c === '#' && (i === 0 || /[\s;(]/.test(s[i - 1]))) taken = /^[^\n]*/.exec(s.slice(i, i + 20000))[0];
       else if (s.startsWith('<<<', i)) {
-        const given = SHELL_BEFORE.test(out.slice(-200)) && /^<<<\s*(?:'([^']+)'|"((?:[^"\\]|\\[\s\S])+)")/.exec(s.slice(i, i + 20000));
+        const given = SHELL_BEFORE.test(out.slice(-200)) && /^<<<\s*(?:\$?'([^']+)'|"((?:[^"\\]|\\[\s\S])+)")/.exec(s.slice(i, i + 20000));
         if (given) { // bash <<< 'コマンド' は、( コマンド ) と同じ
           out += `<<<''\n(\n${dropHeredocs(given[1] || given[2])}\n)\n`;
           i += given[0].length - 1;
@@ -113,7 +114,7 @@ function dropHeredocs(source, ps) {
       else if (top !== '((' && s.startsWith('<<', i)) {
         const m = /^<<-?[ \t]*(?:\\|(["']))?([A-Za-z_][\w.-]*)\1?/.exec(s.slice(i, i + 200));
         if (m) {
-          wait.push({ end: m[2], body: [], run: SHELL_BEFORE.test(out.slice(-200)) || SHELL_AFTER.test(s.slice(i + m[0].length, i + m[0].length + 200)) });
+          wait.push({ end: m[2], body: [], run: SHELL_BEFORE.test(out.slice(-200)) || SHELL_AFTER.test(/^.*/.exec(s.slice(i + m[0].length))[0]) });
           out += "<<<''";
           i += m[0].length - 1;
           continue;
@@ -334,18 +335,18 @@ const literal = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const NOT_RUN = /"(?:content|output|text)"\s*:\s*"(?:PreToolUse:\w+ hook error|The user doesn't want to (?:proceed|take)|Permission (?:to use|for) |[\w ]{0,40}blocked by PreToolUse hook)/;
 // 結果に名前が出たものを「作った」に数える呼び出し。一覧や、ほかの作業の報告は数えない。
 // 流したコマンドの、コマンドの名前が来る位置だけを見る（説明・場所・枝の名前や、探す言葉としての mkdir は数えない）。
-const COMMAND_PLACE = String.raw`(?:^|[\n;&|({!=\x60]|\\n|\b(?:then|do|else|sudo|env|exec|time|command|xargs)\s|\b\w+=\S{0,200}\s|\s-\w*c(?:ommand)?\s+["']|\bcmd["']?\s*:\s*["']|\(["'])\s*(?:[\w.~-]*\/[\w./~-]*)?`;
-const DOCKER_GROUP = '(?:compose|container|volume|network)';
+const COMMAND_PLACE = String.raw`(?:^|[\n;&|({!\x60]|\\n|\$[\w:]+\s*=|\b(?:then|do|else|sudo|env|exec|time|command|xargs|winpty)\s|\bcmd(?:\.exe)?\s+\/{1,2}c\s+["']?|\s-\w*c(?:ommand)?\s+["']|\bcmd["']?\s*:\s*["']|\(["'])\s*(?:[A-Za-z_]\w*=\S{0,200}\s+)*(?:[\w.~-]*\/[\w./~-]*)?`;
+const DOCKER_GROUP = '(?:compose|container|volume|network|buildx)';
 const DOCKER_OPTIONS = String.raw`(?:\s+-\S+(?:\s+(?!(?:run|create|up|${DOCKER_GROUP})\s)[^\s-]\S*)?)*`;
 const MAKES = new RegExp(`${COMMAND_PLACE}(?:${[
-  String.raw`(?:mktemp|mkdir|md|new-item|ni|expand-archive)\b`,
+  String.raw`(?:mktemp|mkdir|md|new-item|ni|new-temporaryfile|expand-archive)\b`,
   String.raw`unzip\s+(?!-\w*[lvtz])`,
-  String.raw`tar\s+(?:-?[a-wyz]*x|[^|;&\n]*\s(?:-[a-wyz]*x|--extract|--get)\b)`,
   String.raw`git\s+(?:-[cC]\s+\S+\s+)*(?:clone|worktree\s+add)\b`,
   String.raw`gh\s+(?:repo\s+clone|(?:run|release)\s+download)\b`,
   String.raw`npm\s+pack\b`,
-  String.raw`(?:docker|podman)(?:-compose)?${DOCKER_OPTIONS}(?:\s+${DOCKER_GROUP}${DOCKER_OPTIONS})?\s+(?:run|create|up)\b`,
-].join('|')})|mkdtemp|mkstemp|temp(?:orary)?file|mkdirsync|createdirectory|\\bquality-context\\b`, 'i');
+  String.raw`(?:docker|podman)(?:-compose)?(?:\.exe)?${DOCKER_OPTIONS}(?:\s+${DOCKER_GROUP}${DOCKER_OPTIONS})?\s+(?:run|create|up)\b`,
+].join('|')})|\\b(?:mkdtemp|mkstemp|mkdir|makedirs|NamedTemporaryFile|TemporaryDirectory|TemporaryFile|GetTempFileName|CreateDirectory)(?:Sync)?\\(|\\b(?:cli\\.js|ai-dev-helm(?:@\\S{1,40})?)\\s+quality-context\\b`, 'i');
+const UNPACKS = new RegExp(`${COMMAND_PLACE}tar\\s+(?:[a-z]*x[a-z]*(?=\\s|$)|(?:[^|;&\\n]*\\s)?(?:-[a-z]*x[a-z]*|--extract|--get)(?=\\s|$))`); // -X は、除くものの一覧
 /** 記録の 1 行にある呼び出しの [番号, 流したコマンド]。コマンドを流さない道具（ほかの AI・人への質問など）は空。 */
 const commandsIn = (entry) => [].concat((entry.message && entry.message.content) || [], entry.payload || []).filter((call) => call && (call.call_id || call.id)).map((call) => {
   const given = typeof call.arguments === 'string' ? JSON.parse(call.arguments) : call.action || call.input;
@@ -378,7 +379,7 @@ function readSession(ev) {
             const at = Date.parse(entry.timestamp);
             const ids = [...line.matchAll(/"(?:id|call_id)"\s*:\s*"([^"]+)"/g)].map((m) => m[1]);
             if (i !== now) calledOrDone.push({ at, line, ids });
-            for (const [id, ran] of commandsIn(entry)) if (MAKES.test(ran)) began.set(id, at);
+            for (const [id, ran] of commandsIn(entry)) if (MAKES.test(ran) || UNPACKS.test(ran)) began.set(id, at);
           } catch { /* 書きかけの行 */ }
         });
         for (const line of lines) {
@@ -447,7 +448,7 @@ function foreignInDocker(items, session) {
   };
   return items.filter((item) => !ours(item)).map((item) => {
     const at = labelsOf(item)[WORKTREE_LABEL] || labelsOf(item)[COMPOSE_DIR];
-    return `${String(item.Name || (item.RepoTags || [])[0] || item.Id).replace(/^\//, '')}${item.Id ? `（番号: ${String(item.Id).replace(/^sha256:/, '').slice(0, 12)}）` : ''}${at ? `（作られた場所の印: ${slash(at)}）` : ''}`;
+    return `${String(item.Name || (item.RepoTags || [])[0] || item.Id).replace(/^\//, '')}（番号: ${String(item.Id || item.CreatedAt || '').replace(/^sha256:/, '').slice(0, 25)}）${at ? `（作られた場所の印: ${slash(at)}）` : ''}`;
   });
 }
 
@@ -836,7 +837,7 @@ function detect(command, ev, { session, docker = runDocker }) {
       }
     } else if (verb === 'worktree' && plain[0] === 'remove' && has(/^(?:-\w*f|--force)$/)) {
       const tree = plain[1] ? locate(plain[1]) : { at: null };
-      if (!tree.at || tree.partial || !session.ownFile(tree.at, lookAt(tree.at))) add('この作業が作ったと確かめられない作業ツリーの、強制の削除', text, tree.at && !tree.partial ? changes([], ['--untracked-files=all'], tree.at) : undefined);
+      if (!tree.at || tree.partial || !session.ownFile(tree.at, lookAt(tree.at))) add('この作業が作ったと確かめられない作業ツリーの、強制の削除', text, tree.at && !tree.partial ? changes([], ['--ignored=matching', '--untracked-files=all'], tree.at) : undefined);
     }
   };
 
