@@ -1,0 +1,9 @@
+{
+  "name": "ai-dev-helm-design-check-z3",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The version of Z3 that ai-dev-helm verify-design installs into the user's cache the first time it is needed",
+  "dependencies": {
+    "z3-solver": "5.5.0"
+  }
+}

@@ -413,6 +413,22 @@ yargs(hideBin(process.argv))
     }
   )
   .command(
+    'verify-design <files..>',
+    'Check the models of a design (skill formal-verification): every order of actions, every combination, every value. Exit 0 all rules hold, 1 a rule is violated, 2 anything else (not decided, a mistake in the model, a tool failure). Writes <model>.result.json and .result.md beside each model',
+    (yargs) => yargs.positional('files', { type: 'string', describe: 'Model files (.mjs)' }),
+    async (argv) => {
+      try {
+        const result = await require('../lib/verify').verifyDesign(argv.files);
+        console.log(result.lines.join('\n'));
+        process.exitCode = result.exitCode;
+      } catch (error) {
+        // Never 1: that means a violation was found.
+        console.error('Error: ' + error.message);
+        process.exitCode = 2;
+      }
+    }
+  )
+  .command(
     'hook-selftest',
     'Run the bundled decision table against the hooks installed in the project (exit 0 all pass, 1 any mismatch)',
     (yargs) => yargs.option('dir', { type: 'string', describe: 'Project directory', default: process.cwd() }),
@@ -536,7 +552,7 @@ yargs(hideBin(process.argv))
       }
     }
   )
-  .demandCommand(1, 'Please specify a command: init, upgrade, render, personal, lint, quality-context, harness-inventory, link-skills, integrate-check, hook-selftest, codex-trust, runtime-check, question-check, quality-report, or review-budget')
+  .demandCommand(1, 'Please specify a command: init, upgrade, render, personal, lint, quality-context, harness-inventory, link-skills, integrate-check, verify-design, hook-selftest, codex-trust, runtime-check, question-check, quality-report, or review-budget')
   .strict()
   .help()
   .version(require('../package.json').version)

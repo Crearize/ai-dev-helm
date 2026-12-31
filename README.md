@@ -113,6 +113,16 @@ npx @crearize/ai-dev-helm hook-selftest [--dir .]
 
 導入先にインストールされている quality-gate・review-budget・owner-guard の hook に、同梱の判定表（quality-gate 16 件・review-budget 6 件・owner-guard 19 件。owner-guard は登録したコマンドの形でも判定ごとに 1 件ずつ）を実行します。あわせて登録・hook の写し・スキルの写しを照合し、通った項目を `ok install:` の行で出します。失敗に数えない注意（導入先が書いた fail-open の Codex の gate の登録など）は `WARNING install:` の行で出し、終了コードは変えません。1 件でも違えば終了コード 1 です。導入先では、マニフェストの版の CLI（`npx -y @crearize/ai-dev-helm@<.ai-dev-helm.json の version> hook-selftest`）で流します。それより古い CLI では合格にしません（`documents/development/harness-upgrade.md` の更新の手順 7）。
 
+### 4d. 設計の検査（形式検証）
+
+設計の模型（`.mjs`）を渡すと、守る決まりが起こり得るすべての場合に成り立つかを調べます。調べ方は 4 つです。`explore` は操作の順番をすべて、`enumerate` は組み合わせをすべて調べ、`prove` はどんな値でも成り立つことを、`compatible` は決まり同士が矛盾しないことを Z3 で証明します。わざと壊した設計で違反が出ることも同時に確かめるので、何も調べていない検査は合格になりません。
+
+```bash
+npx @crearize/ai-dev-helm verify-design <模型.mjs> [<模型.mjs> …]
+```
+
+終了コードは 0 = すべての決まりが成り立つ / 1 = 違反がある / 2 = それ以外（未確認、模型の誤り、道具の失敗）です。結果は画面と、模型と同じ場所の `<名前>.result.json`・`<名前>.result.md` に出ます。上限は 1 ファイル 60 秒（Z3 を初めて取得する時間は数えません）と、1 つの探索 20 万状態で、超えた分は「未確認」になります。Z3（約 41 MB）は `prove`・`compatible` を初めて使うときに、利用者ごとのキャッシュへ入れます。製品の依存や lockfile には何も足しません。
+
 ### 5. Codex のフックの信頼の確認
 
 ```bash
@@ -557,6 +567,7 @@ ai-dev-helm/
 │   ├── merge-toml.js           # TOML 設定ファイルのマージ（Codex グローバル設定）
 │   ├── lint/                   # 横断リンター（`ai-dev-helm lint`）本体とチェック群
 │   ├── quality-check-context.js # quality-check の共通コンテキスト生成（`ai-dev-helm quality-context`）
+│   ├── verify/                 # 設計の検査（`ai-dev-helm verify-design`）
 │   └── utils.js                # 共通ユーティリティ
 │
 ├── skills/                     # AI スキル定義
@@ -585,6 +596,7 @@ ai-dev-helm/
 │   │   ├── review-requirements.md #   要件・仕様整合性レビュー
 │   │   └── review-prompt.md    #     統合レビュー指示
 │   ├── lint/                   #   横断・汎用の事前ビルド Lint 資産（ast-grep ルール群ほか）
+│   ├── verify/z3/              #   verify-design が使う Z3 の版の固定（導入先には配らない）
 │   └── documents/              #   共通開発ドキュメント
 │       ├── development-policy.md
 │       ├── quick-checklist.md
@@ -617,7 +629,7 @@ ai-dev-helm/
 │   └── codex/README.md
 │
 └── .github/workflows/
-    ├── test.yml               # Linux の Node 各版と Gradle の検査、macOS の互換性確認
+    ├── test.yml               # Linux の Node 各版と Gradle の検査、macOS の互換性確認、Windows の verify-design
     └── publish.yml            # release-please と npm 公開
 ```
 
