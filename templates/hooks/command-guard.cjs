@@ -64,6 +64,9 @@ function dropHereStrings(command) {
   }
   return out.join('\n');
 }
+// 本文がシェルのコマンドになる形: `bash <<E`（前の語と、出力の行き先・-s の引数を含む）と、`… <<E | bash`。
+const SHELL_BEFORE = /(?:^|[\n;&|({!]|\b(?:then|do|else)\s)\s*(?:(?:sudo|env|exec|time|command|[A-Za-z_]\w*=\S*)\s+)*(?:\/\S*\/)?(?:ba|z|da)?sh(?:\s+(?:-\w+(?:\s+pipefail)?|\d*>{1,2}(?:&\d|\s*[^\s&]\S*)))*(?:\s+-\w*s\w*\s[^\n;&|]*)?\s*$/;
+const SHELL_AFTER = /^[^\n;]*\|\s*(?:sudo\s+)?(?:\/\S*\/)?(?:ba|z|da)?sh(?:\s+-\w+(?:\s+pipefail)?)*\s*(?:$|[\n;&|)}>]|\d>)/;
 /** ヒアドキュメントの本文を落とす。引用符・算術・コメントの中の << は、始まりではない（"$(cat <<E" の中は始まり）。 */
 function dropHeredocs(source, ps) {
   if (ps) return dropHereStrings(source);
@@ -98,11 +101,19 @@ function dropHeredocs(source, ps) {
       else if (s.startsWith('((', i)) { inside.push('(('); taken = '(('; } else if (c === '(') inside.push('(');
       else if (top === '((' && s.startsWith('))', i)) { inside.pop(); taken = '))'; } else if (c === ')' && top === '(') inside.pop();
       else if (c === '#' && (i === 0 || /[\s;(]/.test(s[i - 1]))) taken = /^[^\n]*/.exec(s.slice(i, i + 20000))[0];
-      else if (s.startsWith('<<<', i)) taken = '<<<';
+      else if (s.startsWith('<<<', i)) {
+        const given = SHELL_BEFORE.test(out.slice(-200)) && /^<<<\s*(?:'([^']+)'|"((?:[^"\\]|\\[\s\S])+)")/.exec(s.slice(i, i + 20000));
+        if (given) { // bash <<< 'コマンド' は、( コマンド ) と同じ
+          out += `<<<''\n(\n${dropHeredocs(given[1] || given[2])}\n)\n`;
+          i += given[0].length - 1;
+          continue;
+        }
+        taken = '<<<';
+      }
       else if (top !== '((' && s.startsWith('<<', i)) {
         const m = /^<<-?[ \t]*(?:\\|(["']))?([A-Za-z_][\w.-]*)\1?/.exec(s.slice(i, i + 200));
         if (m) {
-          wait.push({ end: m[2], body: [], run: /(?:^|[\n;&|(])\s*(?:sudo\s+)?(?:\/\S*\/)?(?:ba|z|da)?sh(?:\s+-\w+(?:\s+pipefail)?)*\s*$/.test(out.slice(-200)) });
+          wait.push({ end: m[2], body: [], run: SHELL_BEFORE.test(out.slice(-200)) || SHELL_AFTER.test(s.slice(i + m[0].length, i + m[0].length + 200)) });
           out += "<<<''";
           i += m[0].length - 1;
           continue;
@@ -322,8 +333,24 @@ const literal = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 実行されずに終わった呼び出しの結果（フックか利用者が断ったもの）。
 const NOT_RUN = /"(?:content|output|text)"\s*:\s*"(?:PreToolUse:\w+ hook error|The user doesn't want to (?:proceed|take)|Permission (?:to use|for) |[\w ]{0,40}blocked by PreToolUse hook)/;
 // 結果に名前が出たものを「作った」に数える呼び出し。一覧や、ほかの作業の報告は数えない。
-const MAKES = /mktemp|mkdtemp|mkstemp|temp(?:orary)?file|mkdir|new-item|quality-context|\b(?:docker|podman)\b[^|;&]*\b(?:run|create|up)\b/i;
-const REPORTS = /"name"\s*:\s*"(?:Agent|Task|AskUserQuestion)"/; // 人やほかの AI の言葉が返るもの
+// 流したコマンドの、コマンドの名前が来る位置だけを見る（説明・場所・枝の名前や、探す言葉としての mkdir は数えない）。
+const COMMAND_PLACE = String.raw`(?:^|[\n;&|({!=\x60]|\\n|\b(?:then|do|else|sudo|env|exec|time|command|xargs)\s|\b\w+=\S{0,200}\s|\s-\w*c(?:ommand)?\s+["']|\bcmd["']?\s*:\s*["']|\(["'])\s*(?:[\w.~-]*\/[\w./~-]*)?`;
+const DOCKER_GROUP = '(?:compose|container|volume|network)';
+const DOCKER_OPTIONS = String.raw`(?:\s+-\S+(?:\s+(?!(?:run|create|up|${DOCKER_GROUP})\s)[^\s-]\S*)?)*`;
+const MAKES = new RegExp(`${COMMAND_PLACE}(?:${[
+  String.raw`(?:mktemp|mkdir|md|new-item|ni|expand-archive)\b`,
+  String.raw`unzip\s+(?!-\w*[lvtz])`,
+  String.raw`tar\s+(?:-?[a-wyz]*x|[^|;&\n]*\s(?:-[a-wyz]*x|--extract|--get)\b)`,
+  String.raw`git\s+(?:-[cC]\s+\S+\s+)*(?:clone|worktree\s+add)\b`,
+  String.raw`gh\s+(?:repo\s+clone|(?:run|release)\s+download)\b`,
+  String.raw`npm\s+pack\b`,
+  String.raw`(?:docker|podman)(?:-compose)?${DOCKER_OPTIONS}(?:\s+${DOCKER_GROUP}${DOCKER_OPTIONS})?\s+(?:run|create|up)\b`,
+].join('|')})|mkdtemp|mkstemp|temp(?:orary)?file|mkdirsync|createdirectory|\\bquality-context\\b`, 'i');
+/** 記録の 1 行にある呼び出しの [番号, 流したコマンド]。コマンドを流さない道具（ほかの AI・人への質問など）は空。 */
+const commandsIn = (entry) => [].concat((entry.message && entry.message.content) || [], entry.payload || []).filter((call) => call && (call.call_id || call.id)).map((call) => {
+  const given = typeof call.arguments === 'string' ? JSON.parse(call.arguments) : call.action || call.input;
+  return [call.call_id || call.id, [].concat((typeof given === 'string' ? given : given && (given.command || given.cmd)) || '').join('\n')];
+});
 /** 会話の記録のうち、道具の呼び出しと、その結果だけを読む。読めなければ「作ったと確かめられない」になる。 */
 function readSession(ev) {
   let loaded = null;
@@ -347,10 +374,11 @@ function readSession(ev) {
         const calledOrDone = [];
         calls.forEach((line, i) => {
           try {
-            const at = Date.parse(JSON.parse(line).timestamp);
+            const entry = JSON.parse(line);
+            const at = Date.parse(entry.timestamp);
             const ids = [...line.matchAll(/"(?:id|call_id)"\s*:\s*"([^"]+)"/g)].map((m) => m[1]);
-            if (MAKES.test(line) && !REPORTS.test(line)) ids.forEach((id) => began.set(id, at));
             if (i !== now) calledOrDone.push({ at, line, ids });
+            for (const [id, ran] of commandsIn(entry)) if (MAKES.test(ran)) began.set(id, at);
           } catch { /* 書きかけの行 */ }
         });
         for (const line of lines) {
@@ -419,7 +447,7 @@ function foreignInDocker(items, session) {
   };
   return items.filter((item) => !ours(item)).map((item) => {
     const at = labelsOf(item)[WORKTREE_LABEL] || labelsOf(item)[COMPOSE_DIR];
-    return `${String(item.Name || (item.RepoTags || [])[0] || item.Id).replace(/^\//, '')}${at ? `（作られた場所の印: ${slash(at)}）` : ''}`;
+    return `${String(item.Name || (item.RepoTags || [])[0] || item.Id).replace(/^\//, '')}${item.Id ? `（番号: ${String(item.Id).replace(/^sha256:/, '').slice(0, 12)}）` : ''}${at ? `（作られた場所の印: ${slash(at)}）` : ''}`;
   });
 }
 
@@ -754,12 +782,14 @@ function detect(command, ev, { session, docker = runDocker }) {
     const [verb, ...args] = rest;
     const plain = args.filter((a) => !/^-/.test(a)).map(expand);
     const has = (re) => args.some((a) => re.test(a));
-    const changes = (paths = [], more = []) => {
-      const status = at && git(at, ['-c', 'core.quotePath=false', 'status', '--porcelain', ...more, ...(paths.length ? ['--untracked-files=no', '--', ...paths] : [])]);
+    const changes = (paths = [], more = [], place = at) => {
+      const status = place && git(place, ['status', '--porcelain=v1', '-z', ...more, ...(paths.length ? ['--untracked-files=no', '--', ...paths] : [])]);
       if (typeof status !== 'string') return undefined;
-      const lines = status.split('\n').filter(Boolean);
-      const times = lines.slice(0, 5000).map((l) => lookAt(path.join(native(rootOf(at) || at), l.slice(3).replace(/^.* -> /, '').replace(/^"|"$/g, ''))).modified || '');
-      return { 場所: `${slash(at)}${known ? '' : '（会話の場所。コマンドの作業場所は分からない）'}`, 未コミットの変更: lines.length, 例: lines.slice(0, 10), 最後の変更: [...times].sort().pop(), 印: crypto.createHash('sha256').update(JSON.stringify([lines, times])).digest('hex').slice(0, 12) };
+      const all = status.split('\0').filter(Boolean);
+      const lines = all.filter((l, i) => !/^(?:[RC].|.[RC]) /.test(all[i - 1] || '')); // 名前の変更は、次が元の名前
+      const top = native(rootOf(place) || place);
+      const times = lines.map((l) => (Date.now() > lookUntil ? '' : lookAt(path.join(top, l.slice(3))).modified || ''));
+      return { 場所: `${slash(place)}${known ? '' : '（会話の場所。コマンドの作業場所は分からない）'}`, 未コミットの変更: lines.length, 例: lines.slice(0, 10), 最後の変更: [...times].sort().pop(), 印: crypto.createHash('sha256').update(JSON.stringify([lines, times])).digest('hex').slice(0, 12) };
     };
     const ownBranch = (branch) => {
       if (!at || /[$`*]/.test(branch)) return false;
@@ -789,7 +819,7 @@ function detect(command, ev, { session, docker = runDocker }) {
     if ((verb === 'reset' && has(/^--hard$/)) || (verb === 'clean' && has(/^-\w*f|^--force$/) && !has(/^-\w*n|^--dry-run$/)) ||
       (verb === 'checkout' && (plain.includes('.') || has(/^(?:-f|--force)$/))) || (verb === 'switch' && has(/^(?:-f|--force|--discard-changes)$/)) ||
       (verb === 'restore' && plain.includes('.') && (!has(/^(?:-S|--staged)$/) || has(/^(?:-W|--worktree)$/)))) {
-      add('git の、戻せない変更の破棄', text, changes([], verb === 'clean' ? [has(/^-\w*x/i) ? '--ignored' : '--untracked-files=all'] : []));
+      add('git の、戻せない変更の破棄', text, changes([], verb === 'clean' ? [...(has(/^-\w*x/i) ? ['--ignored=matching'] : []), '--untracked-files=all'] : []));
     } else if ((fact = lost())) add('git の、戻せない変更の破棄', text, fact);
     else if (verb === 'stash' && /^(?:drop|clear)$/.test(plain[0] || '')) {
       const kept = ((at && git(at, ['stash', 'list', '--format=%h %ci %gs'])) || '').split('\n').filter(Boolean);
@@ -800,10 +830,13 @@ function detect(command, ev, { session, docker = runDocker }) {
     else if ((verb === 'branch' && (has(/^-\w*D/) || (has(/^(?:-\w*d|--delete)$/) && has(/^(?:-f|--force)$/)))) || (verb === 'update-ref' && has(/^-d$/)) ||
       (verb === 'push' && (has(/^(?:-d|--delete)$/) || plain.slice(1).some((a) => a.startsWith(':'))))) {
       const branches = (verb === 'push' ? plain.slice(1) : verb === 'update-ref' ? plain.slice(0, 1) : plain).map((b) => b.replace(/^:/, '').replace(/^refs\/heads\//, ''));
-      if (!branches.length || branches.some((b) => !ownBranch(b))) add('この作業が作ったと確かめられない枝の削除', text);
+      if (!branches.length || branches.some((b) => !ownBranch(b))) {
+        const tips = at && branches.length && git(at, ['for-each-ref', '--format=%(refname) %(objectname:short) %(committerdate:iso)', ...branches.flatMap((b) => [`refs/heads/${b}`, `refs/remotes/*/${b}`])]);
+        add('この作業が作ったと確かめられない枝の削除', text, { 枝の先: (tips || '').split('\n').filter(Boolean) });
+      }
     } else if (verb === 'worktree' && plain[0] === 'remove' && has(/^(?:-\w*f|--force)$/)) {
       const tree = plain[1] ? locate(plain[1]) : { at: null };
-      if (!tree.at || tree.partial || !session.ownFile(tree.at, lookAt(tree.at))) add('この作業が作ったと確かめられない作業ツリーの、強制の削除', text);
+      if (!tree.at || tree.partial || !session.ownFile(tree.at, lookAt(tree.at))) add('この作業が作ったと確かめられない作業ツリーの、強制の削除', text, tree.at && !tree.partial ? changes([], ['--untracked-files=all'], tree.at) : undefined);
     }
   };
 
