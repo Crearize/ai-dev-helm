@@ -1312,7 +1312,7 @@ function deferralPlan(text, lines, analyzed, commandMover) {
 const GATE_CONFIG_PATTERNS = [/(^|\/)CLAUDE\.md$/, /(^|\/)AGENTS\.md$/, /^\.cursorrules$/];
 
 // The gate's own control plane: the quality-check skill and its schemas, the
-// Design Gate skills (brainstorming, writing-plans), the review guides, the
+// Design Gate skills (brainstorming, writing-plans, formal-verification), the review guides, the
 // hooks and their registration. A diff touching any of them is never exempt -
 // an unreviewed edit here disables the gate as effectively as weakening a
 // threshold. Case-INSENSITIVE: on Windows/macOS `.claude/Hooks/quality-gate.cjs`
@@ -1320,7 +1320,7 @@ const GATE_CONFIG_PATTERNS = [/(^|\/)CLAUDE\.md$/, /(^|\/)AGENTS\.md$/, /^\.curs
 // in some adopters - H-48) are control plane only where the patterns above name
 // them; the `.claude/skills` node itself is, so re-pointing the link is caught.
 const GATE_CONTROL_PATTERNS = [
-  /(^|\/)skills\/(project\/)?(quality-check|test-recommendation|_schemas)\//i,
+  /(^|\/)skills\/(project\/)?(quality-check|test-recommendation|formal-verification|_schemas)\//i,
   /(^|\/)skills\/(superpowers\/)?(brainstorming|writing-plans)\//i,
   /^\.github\/review-[^/]*\.md$/i,
   /^\.(claude|codex|cursor)\/hooks(\/|$)/i,

@@ -84,6 +84,8 @@ export default [
       '**/out/**',
       '.worktrees/**',
       'lint/mutation/**',
+      // Models of a design (formal-verification skill): thrown away, not product code.
+      'docs/superpowers/verification/**',
     ],
   },
 

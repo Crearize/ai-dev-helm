@@ -193,9 +193,9 @@ Select skill scope:
 | 選択肢 | 内容 |
 |--------|------|
 | All skills | 開発プロセス（superpowers）+ プロジェクト運用（project）の全スキル |
-| superpowers only | 設計・計画・委譲・ブランチの仕上げなど開発プロセスのスキルのみ |
+| superpowers only | 設計・計画・委譲・ブランチの仕上げなど開発プロセスのスキルのみ（設計の段階で呼ぶ `formal-verification` は一緒に入る） |
 | project only | 品質チェック・ブランチ管理などプロジェクト運用のスキルのみ |
-| Custom selection | superpowers は全て取り込み、project スキルを番号指定で個別選択する |
+| Custom selection | superpowers は全て取り込み、project スキルを番号指定で個別選択する（`formal-verification` は選ばなくても入る） |
 
 #### Step 4: 技術スタックの選択
 
@@ -350,6 +350,7 @@ Select options (space-separated): 1 2 3 4
 | スキル名 | 概要 | いつ使うか |
 |---------|------|-----------|
 | **branch-workflow** | ブランチ作業フロー | 作業開始時の Issue 作成・ブランチ作成 |
+| **formal-verification** | 設計の検査 | 設計がまとまったら、設計レビューの前に使う。守る決まりが起こり得るすべての場合に成り立つかを、設計の模型と `verify-design` で調べる |
 | **test-design** | テスト設計 | 実装前に呼ぶ。High/Medium リスク変更のテストオラクル（期待値の根拠）とファルシフィケーション項目を定義する |
 | **quality-check** | 品質チェック | マージ前の静的チェック・テスト・レビューと追加テスト |
 | **test-recommendation** | 追加テストの判定と実施 | 変更内容からミューテーション/E2E の推奨度を判定し、強く推奨・範囲が小さい・副作用なしのものと、無料・副作用なし・短時間のものは確認なしで実施、それ以外は最後の報告で確認。quality-check Step 5 から参照実行されるほか単体実行も可能 |
