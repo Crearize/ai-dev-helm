@@ -40,7 +40,11 @@
 //      words are all inside a literal message value (`maskMessages`). The
 //      exception is a trunk rewrite (`trunkWriteIn`: `branch`
 //      or `fetch` with `main` / `master` in the text): it is parsed too, and
-//      allowed when it is not simple.
+//      allowed when it is not simple. A command that has the words but neither
+//      git nor GitHub in it, nor a line that hands them to a program running
+//      a task by name, is allowed too (`nothingToPush`), after the product's
+//      denied commands, alwaysDeny and the command budget - unless the
+//      declarations or the gate configuration cannot be read.
 //   2. A whole literal search, file read or assignment (literalRead /
 //      literalAssignment) is allowed after the product, alwaysDeny, budget
 //      and configuration checks. These forms cannot be combined with any
@@ -240,7 +244,8 @@
 //
 // Deliberate over-detection, all in the fail-closed direction: any command
 // that mentions a gate word and is not simple is refused, even when it would
-// not push (`grep -rn push src`, a commit message with parentheses); rule 2
+// not push (`grep -rn push .github`, a commit message with parentheses),
+// unless there is no git in it at all (`nothingToPush`); rule 2
 // outside the plans above is evaluated before the branch is known, so it also
 // blocks on a feature branch; a detached HEAD is an UNRESOLVED branch;
 // `git push --force` with no refspec blocks anywhere. A block decided in
@@ -250,7 +255,8 @@
 // closed list of command words, so a shell nested in the command string
 // (`powershell -Command "..."`, `pwsh -c '...'`, `cmd /c "..."`,
 // `bash -lc "..."`) is never simple: when a gate word is visible anywhere in
-// it, it is refused with the same guidance, whatever the branch and the flag
+// it, it is refused with the same guidance (unless `nothingToPush`: no git
+// and no task runner beside the word), whatever the branch and the flag
 // (`powershell -Command "git push origin main"` with a flag on HEAD is
 // refused; run `git push origin main` itself).
 //
@@ -363,6 +369,22 @@ const ESCAPE_CHARS_RE = /["'\\`^$]/g;
 function gateWordIn(text) {
   if (GATE_WORD_RE.test(text)) return true;
   return GATE_WORD_RE.test(text.replace(LINE_CONTINUATION_RE, '').replace(ESCAPE_CHARS_RE, ''));
+}
+// 3.11.0 (#269): text about something else - a script, an API client, a list's `push` - holds the words too. It can push
+// or merge only when git or GitHub is in the text, or when a line hands one of the words to a program that runs a task
+// by name (`make push`, `npm run merge`). Without both there is nothing to judge. `git` counts anywhere
+// (`github.com`: a merge through the API), and so does the path of that API on a host with another name; the runners are
+// matched wide - anywhere in the line, in an argument too - since a match only keeps the old reading.
+const GIT_ANYWHERE_RE = /git|(?<![A-Za-z])gh(?![A-Za-z])|\/pulls\/[^/\s]+\/merge/i;
+const TASK_RUNNER_RE = /(?<![A-Za-z])(?:npm|npx|pnpm|pnpx|yarn|node|nodejs|gradlew?|mvnw?|bunx?|deno|g?make|just|task|rake|composer|poetry|pipenv|uv|cargo|turbo|nx|mise|hub|glab|jj)(?![A-Za-z]|_modules)/i;
+// Every way a continued line may read: folded away, and folded to a blank, each with the escape characters and without.
+// A line that ends in a backslash (a path in PowerShell) or a backtick (the end of a command substitution in a POSIX
+// shell) goes on nowhere, and folding it away would glue the next line's first word to its last one.
+const readings = (text) => ['', ' '].map((gap) => text.replace(LINE_CONTINUATION_RE, gap)).flatMap((form) => [form, form.replace(ESCAPE_CHARS_RE, '')]);
+const LINE_END_RE = /(?<![\\`]\r?)\n/;
+function nothingToPush(text) {
+  if (readings(text).some((form) => GIT_ANYWHERE_RE.test(form))) return false;
+  return !text.split(LINE_END_RE).map(readings).some((forms) => forms.some((form) => TASK_RUNNER_RE.test(form)) && forms.some((form) => GATE_WORD_RE.test(form)));
 }
 // The second screen (H-13, H-19(c)): `git branch -f` and `git fetch` move the trunk without a gate word. A command
 // holding one of those words and a trunk name is parsed too; when it is not simple it is
@@ -2671,6 +2693,12 @@ function loadGuard(ctx, live, text) {
   if (decl.branches.length > 0) guard = guardSet(decl.branches);
   return declarationsReason(decl);
 }
+// A declaration or gate configuration that cannot be read may have denied this very command.
+function unreadableConfig(ctx) {
+  const decl = ctx && ctx.declarations;
+  const config = ctx && ctx.gateConfig;
+  return Boolean((decl && (decl.branchesError || decl.denyError)) || (config && config.error));
+}
 function classifyText(text, ctx) {
   const product = productDenied(text, ctx); // 3.7.1 (D3), before every other rule
   if (product) return product;
@@ -2679,6 +2707,7 @@ function classifyText(text, ctx) {
   if (Buffer.byteLength(text, 'utf8') > MAX_COMMAND_BYTES) return gateWordFallback(text, TOO_LONG);
   const gateWord = gateWordIn(text);
   if (!gateWord && !TRUNK_WRITE_RE.test(text)) return allow();
+  if (gateWord && nothingToPush(text) && !unreadableConfig(ctx)) return allow();
   // A CRLF line end is read as LF (a lone CR is still not simple).
   const crlf = text.includes('\r\n');
   const stripped = stripTrailingOutput(crlf ? text.replace(/\r\n/g, '\n') : text);
