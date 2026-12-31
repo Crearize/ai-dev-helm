@@ -22,13 +22,17 @@ Docker のような、ほかの作業も使う常駐サービスを、AI の会�
 
 作ったものに持ち主の印を付けると、統合の後に `npx -y @crearize/ai-dev-helm@<導入版> leftovers --clean --branch <枝>` がその作業の分だけを消す。印の無いものは、誰のものか分からないので消さない。
 
-- `docker run`・`docker build`・`docker volume create`・`docker network create` には、次の 2 つを付ける。compose で作るものは、起動した場所の記録で分かるので要らない。
+- `docker run`・`docker build`・`docker volume create`・`docker network create` には、次の 2 つを付ける。compose で作るものは、`.worktrees/` の作業ツリーの中で起動すれば、その場所の記録で分かるので要らない。ほかの場所（本体・Linux 側の作業コピー）で起動した compose は、終わったら自分で消す。
   ```bash
   --label ai-dev-helm.worktree="<作業ツリーの絶対パス>" --label ai-dev-helm.branch="<枝>"
   ```
+  相対パスでは、誰のものか分からず片付かない。
+- compose は、作業ツリーの名前を入れたプロジェクト名で起動する（`docker compose -p <製品>-<作業ツリーの名前> up`）。指定しないと、compose のファイルがあるフォルダの名前になる。`infra/` のようにどの作業ツリーにもあるフォルダだと、本体やほかの作業と、コンテナもボリュームも共有してしまう。
 - 使い捨てのコンテナは `--rm`、テスト用 DB の中身は `--tmpfs <DB のデータの場所>` にして、残さない。
-- 自分で作ったボリュームは、消してよいときだけ `--label ai-dev-helm.disposable=true` も付ける。無ければ、データが入っている前提で残る。compose のボリュームは、その作業ツリー専用と確かめられたものだけが消える。
-- 動いているコンテナは消えず、作業ツリーと枝も残る。自分が起こしたものを名指しで止めてから、もう一度流す。
+- 自分で作ったボリュームは、消してよいときだけ `--label ai-dev-helm.disposable=true` も付ける。無ければ、データが入っている前提で残る。compose のボリュームは、プロジェクト名に作業ツリーの名前が入り、その作業のコンテナと一緒に作られたものだけが消える。
+- 動いているコンテナが 1 つでもあれば、その作業のものは作業ツリーも枝も残る。一覧に出る「止め方」のコマンドで止めてから、もう一度流す。`docker compose down` は使わない。コンテナが無くなると、ボリュームとイメージの持ち主が分からなくなる。
+- 消してよいか分からないボリュームがあるときも、その作業のものは残る。`docker volume inspect` と中身を確かめ、オーナーに示して決めてもらう。
+- 作業ツリーを先に消してしまっても、同じコマンドで、印の付いたものと、作業ツリーの名前が枝の名前（`/` は `-`）だった compose のコンテナ・ネットワーク・イメージは消える。ほかの compose のものは、24 時間たってから枝の名指しなしの `leftovers --clean` で消える。compose のボリュームは残るので、上と同じように確かめて名指しで消す。
 - `docker system prune`・`docker volume prune` などの一括削除は使わない。ほかの作業のものも消える。
 - ビルドキャッシュは作業ごとに分けられない。増え続けるときは、Docker の設定（`builder.gc.defaultKeepStorage`。Docker Desktop では Settings の Docker Engine）で上限を決める。全作業に効き、反映に Docker の再起動が要るので、オーナーに頼む。
 - Windows では、中身を消しても、Docker の仮想ディスクのファイルが自動では縮まないことがある。ディスクの空きが戻らないときは、そのことをオーナーに伝える。
