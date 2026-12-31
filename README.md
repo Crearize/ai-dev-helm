@@ -111,7 +111,7 @@ clone や `git worktree add` の直後は、それぞれの作業場所で `link
 npx @crearize/ai-dev-helm hook-selftest [--dir .]
 ```
 
-導入先にインストールされている quality-gate・review-budget・owner-guard の hook に、同梱の判定表（quality-gate 16 件・review-budget 6 件・command-guard 8 件・owner-guard 19 件。owner-guard は登録したコマンドの形でも判定ごとに 1 件ずつ）を実行します。あわせて登録・hook の写し・スキルの写しを照合し、通った項目を `ok install:` の行で出します。失敗に数えない注意（導入先が書いた fail-open の Codex の gate の登録など）は `WARNING install:` の行で出し、終了コードは変えません。1 件でも違えば終了コード 1 です。導入先では、マニフェストの版の CLI（`npx -y @crearize/ai-dev-helm@<.ai-dev-helm.json の version> hook-selftest`）で流します。それより古い CLI では合格にしません（`documents/development/harness-upgrade.md` の更新の手順 7）。
+導入先にインストールされている quality-gate・review-budget・command-guard・owner-guard の hook に、同梱の判定表（quality-gate 16 件・review-budget 6 件・command-guard 8 件・owner-guard 19 件。owner-guard は登録したコマンドの形でも判定ごとに 1 件ずつ）を実行します。あわせて登録・hook の写し・スキルの写しを照合し、通った項目を `ok install:` の行で出します。失敗に数えない注意（導入先が書いた fail-open の Codex の gate の登録など）は `WARNING install:` の行で出し、終了コードは変えません。1 件でも違えば終了コード 1 です。導入先では、マニフェストの版の CLI（`npx -y @crearize/ai-dev-helm@<.ai-dev-helm.json の version> hook-selftest`）で流します。それより古い CLI では合格にしません（`documents/development/harness-upgrade.md` の更新の手順 7）。
 
 ### 4d. 作業の残り物の片付け
 

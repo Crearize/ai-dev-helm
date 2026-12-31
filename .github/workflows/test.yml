@@ -79,7 +79,7 @@ jobs:
       - name: Test
         env:
           AI_DEV_HELM_TEST_Z3: '1'
-        run: npx vitest run lib/verify lib/leftovers
+        run: npx vitest run lib/verify lib/leftovers lib/command-guard.test.js
 
   # #159: runs the shipped pitest.gradle clean task (mutationDiffCleanReport)
   # in a real Gradle build against a symlink on Linux

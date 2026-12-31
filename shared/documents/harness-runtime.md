@@ -82,4 +82,4 @@ node .claude/hooks/review-budget.cjs begin --phase quality --roles integrated-re
 
 1 つのセッションから複数のリポジトリを統括するとき、hook は統括側のリポジトリでしか働かない。レビューの起動と merge は、対象プロジェクトを作業ディレクトリにした別のセッションで行う。作業ディレクトリ外の worktree にある main への merge は、hook からは見えない。
 
-hook の効く範囲と限界（Codex の信頼、登録のラッパー、状態ファイルの権限）、会話の記録の引き継ぎ（context-handoff）、質問と作業依頼のガード（owner-guard）は [harness-hooks.md](harness-hooks.md) にある。hook を入れる・調べるとき、hook が動かない・思わぬ止まり方をするとき、会話に秘密を貼ってしまったときに読む。
+hook の効く範囲と限界（Codex の信頼、登録のラッパー、状態ファイルの権限）、会話の記録の引き継ぎ（context-handoff）、質問と作業依頼のガード（owner-guard）、危ないコマンドの検査（command-guard）は [harness-hooks.md](harness-hooks.md) にある。hook を入れる・調べるとき、hook が動かない・思わぬ止まり方をするとき、会話に秘密を貼ってしまったときに読む。

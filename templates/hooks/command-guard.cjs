@@ -47,27 +47,65 @@ const STOP = {
 
 // ---------- 文を分ける ----------
 
-/** ヒアドキュメントと PowerShell のヒア文字列の本文を落とす。 */
-function dropHeredocs(command, ps) {
+/** PowerShell のヒア文字列の本文を落とす。 */
+function dropHereStrings(command) {
   const out = [];
-  const wait = [];
+  let end = null;
   for (const line of command.split(/\r?\n/)) {
-    if (wait.length) {
-      if (ps ? line.startsWith(wait[0]) : line.trim() === wait[0]) {
-        if (ps) out.push(line.slice(2));
-        wait.shift();
-      }
+    if (end) {
+      if (!line.startsWith(end)) continue;
+      out.push(line.slice(2));
+      end = null;
       continue;
     }
-    const here = ps && /@(['"])\s*$/.exec(line);
-    if (here) wait.push(`${here[1]}@`);
-    if (!ps) for (const m of line.matchAll(/(?<!<)<<-?\s*(["']?)([A-Za-z_][\w-]*)\1/g)) wait.push(m[2]);
+    const here = /@(['"])\s*$/.exec(line);
+    if (here) end = `${here[1]}@`;
     out.push(here ? line.replace(/@['"]\s*$/, "''") : line);
   }
   return out.join('\n');
 }
+/** ヒアドキュメントの本文を落とす。引用符・算術・コメントの中の << は、始まりではない（"$(cat <<E" の中は始まり）。 */
+function dropHeredocs(source, ps) {
+  if (ps) return dropHereStrings(source);
+  const s = source.replace(/\r\n/g, '\n');
+  const inside = [];
+  const wait = [];
+  let out = '';
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s[i];
+    const top = inside[inside.length - 1];
+    let taken = c;
+    if (c === '\n' && wait.length) {
+      let at = i + 1;
+      while (wait.length && at <= s.length) {
+        const end = s.indexOf('\n', at) < 0 ? s.length : s.indexOf('\n', at);
+        if (s.slice(at, end).trim() === wait[0]) wait.shift();
+        at = end + 1;
+      }
+      out += '\n';
+      i = at - 1;
+      continue;
+    }
+    if (top === "'") { if (c === "'") inside.pop(); } else if (c === '\\') taken = s.slice(i, i + 2);
+    else if (c === '"' && top === '"') inside.pop();
+    else if (s.startsWith('$((', i)) { inside.push('(('); taken = '$(('; } else if (s.startsWith('$(', i)) { inside.push('('); taken = '$('; } else if (top !== '"') {
+      if (c === '"' || c === "'") inside.push(c);
+      else if (s.startsWith('((', i)) { inside.push('(('); taken = '(('; } else if (c === '(') inside.push('(');
+      else if (top === '((' && s.startsWith('))', i)) { inside.pop(); taken = '))'; } else if (c === ')' && top === '(') inside.pop();
+      else if (c === '#' && (i === 0 || /[\s;(]/.test(s[i - 1]))) taken = /^[^\n]*/.exec(s.slice(i, i + 20000))[0];
+      else if (s.startsWith('<<<', i)) taken = '<<<';
+      else if (top !== '((' && s.startsWith('<<', i)) {
+        const m = /^<<-?[ \t]*(?:\\|(["']))?([A-Za-z_][\w.-]*)\1?/.exec(s.slice(i, i + 200));
+        if (m) { wait.push(m[2]); taken = m[0]; }
+      }
+    }
+    out += taken;
+    i += taken.length - 1;
+  }
+  return out;
+}
 
-/** 引用符と $( ) を見ながら、; && || | & 改行と括弧で分ける。[{ text, before, after }] */
+/** 引用符と $( ) を見ながら、; && || | & 改行と括弧で分ける。[{ text, before, after }]。bash の ( ) は、中だけの場所なので { group } も残す。 */
 function splitCommands(command, ps) {
   const escape = ps ? '`' : '\\';
   const list = [];
@@ -86,7 +124,7 @@ function splitCommands(command, ps) {
     } else if (quote) {
       cur += c;
       if (c === quote) quote = null;
-    } else if (c === "'" || c === '"') {
+    } else if (c === "'" || c === '"' || (c === '`' && !ps)) {
       quote = c;
       cur += c;
     } else if (c === '$' && next === '(') {
@@ -97,6 +135,10 @@ function splitCommands(command, ps) {
       if (c === '(') depth += 1;
       if (c === ')') depth -= 1;
       cur += c;
+    } else if (ps && c === '{' && /[$@]$/.test(cur)) { // ${名前} と @{ … }
+      const end = command.indexOf('}', i) < 0 ? command.length : command.indexOf('}', i) + 1;
+      cur += command.slice(i, end);
+      i = end - 1;
     } else if (c === '#' && (cur === '' || /\s$/.test(cur))) {
       while (i + 1 < command.length && command[i + 1] !== '\n') i += 1;
     } else if (c === '&' && (command[i - 1] === '>' || next === '>')) cur += c;
@@ -104,8 +146,14 @@ function splitCommands(command, ps) {
       push(c + c);
       i += 1;
     } else if (c === '&' && ps && cur.trim() === '') cur = ''; // PowerShell の呼び出し演算子
+    else if (c === '\n' && !cur.trim() && /^(?:\|\|?|&&)$/.test(op)) cur = ''; // 続きの行
     else if (c === '|' || c === ';' || c === '\n' || c === '&') push(c);
-    else if (c === '(' || c === ')' || ((c === '{' || c === '}') && !cur.trim() && /[\s;]/.test(next || ' '))) push(';');
+    else if (c === '(' || c === ')') {
+      if (c === ')' || cur.trim()) push(';'); // 前に何も無い ( は、流れてきた入力（|）を中に渡す
+      if (!ps) list.push({ text: '', group: c, before: ';', after: ';' });
+    } else if ((c === '{' || c === '}') && (ps || (!cur.trim() && /[\s;]/.test(next || ' ')))) {
+      if (c === '}' || cur.trim()) push(';');
+    }
     else cur += c;
   }
   push('');
@@ -142,6 +190,11 @@ function words(text, ps) {
     } else if (c === '"' || c === "'") {
       quote = c;
       has = true;
+    } else if (c === '`' && !ps) { // 中身は substitutions() が見る
+      const end = text.indexOf('`', i + 1) < 0 ? text.length : text.indexOf('`', i + 1) + 1;
+      cur += text.slice(i, end);
+      has = true;
+      i = end - 1;
     } else if (/\s/.test(c)) flush();
     else if (c === '>') {
       const fd = /^[0-9&*]$/.test(cur) ? cur : null;
@@ -158,14 +211,19 @@ function words(text, ps) {
   return out;
 }
 
-/** 文の中の $( … ) の中身（1 段。中の段は、中身を見るときに見つかる）。 */
-function substitutions(text) {
+/** 文の中の $( … ) と ` … ` の中身（1 段。中の段は、中身を見るときに見つかる）。 */
+function substitutions(text, ps) {
   const out = [];
   let quote = null;
   for (let i = 0; i < text.length; i += 1) {
     if (text[i] === "'" && quote !== '"') quote = quote ? null : "'";
     else if (text[i] === '"' && quote !== "'") quote = quote ? null : '"';
-    else if (text[i] === '$' && text[i + 1] === '(' && text[i + 2] !== '(' && quote !== "'") {
+    else if (text[i] === '\\' && !ps && quote !== "'") i += 1;
+    else if (text[i] === '`' && !ps && quote !== "'") {
+      const end = text.indexOf('`', i + 1) < 0 ? text.length : text.indexOf('`', i + 1);
+      out.push(text.slice(i + 1, end));
+      i = end;
+    } else if (text[i] === '$' && text[i + 1] === '(' && text[i + 2] !== '(' && quote !== "'") {
       let depth = 1;
       let end = i + 2;
       while (end < text.length && depth) {
@@ -214,14 +272,23 @@ function lookAt(p) {
   }
 }
 
+// 対象を調べる時間の上限。過ぎたら「確かめられない」として、別の AI に聞く時間を残す。
+const LOOK_MS = 10000;
+let lookUntil = Infinity;
+const roots = new Map();
 const git = (cwd, args) => {
+  if (Date.now() > lookUntil) return null;
   const run = spawnSync('git', args, { cwd: native(cwd), encoding: 'utf8', windowsHide: true, timeout: 4000, maxBuffer: 32 * 1024 * 1024 });
   return run.status === 0 ? run.stdout : null;
 };
 const rootOf = (dir) => {
-  const top = git(dir, ['rev-parse', '--show-toplevel']);
-  return top ? top.trim() : null;
+  if (!roots.has(dir)) {
+    const top = git(dir, ['rev-parse', '--show-toplevel']);
+    roots.set(dir, top ? top.trim() : null);
+  }
+  return roots.get(dir);
 };
+const regenerable = (p) => REGENERABLE.some((name) => `/${slash(p)}/`.includes(`/${name}/`));
 
 /** 今いる作業ツリーの中の、git から戻せるものか、作り直せるもの。 */
 function recoverable(p, cwd) {
@@ -236,10 +303,7 @@ function recoverable(p, cwd) {
   if (status === null) return false;
   const entries = status.split('\0').filter(Boolean);
   if (!entries.length) return Boolean(git(top, ['--literal-pathspecs', 'ls-files', '-z', '--', native(p)]));
-  return entries.every((entry) => {
-    const file = `/${entry.slice(3).replace(/\/$/, '')}/`;
-    return entry.startsWith('!! ') && REGENERABLE.some((name) => file.includes(`/${name}/`));
-  });
+  return entries.every((entry) => entry.startsWith('!! ') && regenerable(entry.slice(3).replace(/\/$/, '')));
 }
 
 // ---------- この作業（会話）が作ったものか ----------
@@ -267,24 +331,32 @@ function readSession(ev) {
     }
     return loaded;
   };
-  const mentions = (name) => new RegExp(`(?<![\\w.-])${literal(name)}(?![\\w.-])`, WINDOWS ? 'i' : '').test(load().calls);
+  const named = (name) => new RegExp(`(?<![\\w.-])${literal(name)}(?![\\w.-])`, WINDOWS ? 'i' : '');
+  const mentions = (name) => Boolean(name) && named(name).test(load().calls); // ルート（/）には名前が無い
+  const intoTemp = /(?:cd|pushd|(?:set|push)-location|sl)\s+[\\"']*(?:\/tmp|\$\{?(?:env:)?te?mp(?:dir)?\}?)[\\"'/]*\s*(?:&&|;|\\n|["`])/i;
   const since = (time) => load().start !== null && time >= load().start - 1000;
   return {
     since,
     mentions,
+    namedProject: (name) => new RegExp(`\\s(?:-p|--project-name)[\\s=]+[\\\\"']*${literal(name)}(?![\\w.-])`).test(load().calls),
     start: () => load().start,
     ownFile(p, fact) {
       const shared = sharedName(p);
-      if (!shared) return Boolean(fact.birth) && since(fact.birth) && mentions(path.basename(native(p)));
+      if (!shared || !shared.direct) {
+        if (Boolean(fact.birth) && since(fact.birth) && mentions(path.basename(native(p)))) return true;
+        if (!shared) return false;
+      }
       const top = lookAt(`${shared.root}/${shared.name}`);
       // 短い名前は、別の場所の同じ名前と取り違えるので、一時フォルダの名前と続けて出てきたときだけ。
       const beside = new RegExp(`(?:/tmp|te?mp(?:dir)?[}"')]*)[/\\\\"]+${literal(shared.name)}(?![\\w.-])`, 'i');
-      return Boolean(top.birth) && since(top.birth) && (beside.test(load().calls) || (shared.name.length >= 12 && mentions(shared.name)));
+      return Boolean(top.birth) && since(top.birth) && (beside.test(load().calls) || (shared.name.length >= 12 && mentions(shared.name)) ||
+        load().calls.split('\n').some((line) => intoTemp.test(line) && named(shared.name).test(line)));
     },
   };
 }
 
-const COMPOSE_DIR = 'com.docker.compose.project.working_dir';
+const COMPOSE = 'com.docker.compose.project';
+const COMPOSE_DIR = `${COMPOSE}.working_dir`;
 const labelsOf = (item) => (item.Config && item.Config.Labels) || item.Labels || {};
 /** docker inspect の結果。読めなければ null。見つからない名前は、もう無いか、どの種類でもない（docker 自身が断る）。 */
 function inspectDocker(names, docker) {
@@ -294,16 +366,13 @@ function inspectDocker(names, docker) {
   } catch { return null; }
 }
 /** docker のもののうち、この作業（会話）が作ったと確かめられないもの。判断の材料に、どこで作られたものかを添える。 */
-function foreignInDocker(items, ev, session) {
-  const here = ev.cwd && rootOf(ev.cwd);
+function foreignInDocker(items, session) {
   const ours = (item) => {
     if (!session.since(Date.parse(item.Created || item.CreatedAt))) return false;
     const known = [item.Name, item.Id, ...(item.RepoTags || [])].filter(Boolean).map((name) => String(name).replace(/^\//, ''));
     if (known.some((name) => session.mentions(name))) return true;
-    // compose が付けた名前は、流したコマンドに出てこない。この作業ツリーの中で起動したものなら、compose の操作で見る。
-    const at = labelsOf(item)[COMPOSE_DIR];
-    const top = at && here && fs.existsSync(native(at)) ? rootOf(at) : null;
-    return Boolean(top) && same(top) === same(here) && session.mentions('compose');
+    // compose のコンテナの名前は、付けたプロジェクト名（-p）で始まる。名前を付けずに起動したものは、別の AI に聞く。
+    return Boolean(labelsOf(item)[COMPOSE]) && session.namedProject(labelsOf(item)[COMPOSE]);
   };
   return items.filter((item) => !ours(item)).map((item) => {
     const at = labelsOf(item)[WORKTREE_LABEL] || labelsOf(item)[COMPOSE_DIR];
@@ -313,13 +382,16 @@ function foreignInDocker(items, ev, session) {
 
 // ---------- 見つける ----------
 
-const DELETE = new Set(['rm', 'rmdir', 'remove-item', 'del', 'erase', 'rd', 'ri', 'unlink', 'shred']);
+const DELETE = new Set(['rm', 'rmdir', 'remove-item', 'del', 'erase', 'rd', 'ri', 'unlink', 'shred', 'rimraf']);
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash']);
 const SECRET_FILE = /(?:^|[/\\])(?:\.npmrc|\.pypirc|\.netrc|\.git-credentials|\.credentials\.json|\.aws[/\\]credentials|id_(?:rsa|ed25519|ecdsa)|\.env(?:\.(?![\w.-]*(?:example|sample|template|dist))[\w.-]+)?)$/i;
 const PRINT = new Set(['cat', 'type', 'less', 'more', 'head', 'tail', 'bat', 'get-content', 'gc', 'nl', 'tac']);
-const FILTER = new Set(['grep', 'egrep', 'rg', 'sed', 'awk', 'cut', 'sort', 'select-string', 'jq']);
+const FILTER = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'cut', 'sort', 'select-string', 'jq', 'diff', 'strings', 'xxd', 'od', 'base64']);
+/** 最初の語が、ファイルでなく探す言葉や書き換えの式のもの。 */
+const PATTERN_FIRST = new Set(['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'jq', 'select-string']);
+const COUNT_ONLY = /^(?:[ef]?grep|rg)\s+(?:-{1,2}[\w=-]+\s+)*-\w*[cqlL]/; // -C（前後の行）は値が出る
 /** 名前だけ・件数だけを出す形。 */
-const NAMES_ONLY = /^(?:cut\s+(?=.*-d\s*=)(?=.*-f\s*1(?:\s|$))|sed\s+(?:-\w+\s+)*s(.)=\.\*\1\1|awk\s+-F\s*=\s+\{\s*print\s+\$1\s*;?\s*\}|e?grep\s+(?:-\w+\s+)*-\w*[cqlL]|grep\s+-o\w*\s+\^\[\^=\]|wc\b|select(?:-object)?\s+(?:-(?:property|expandproperty)\s+)?name\s*$|(?:%|foreach-object)\s+name\s*$|measure-object\b)/i;
+const NAMES_ONLY = /^(?:cut\s+(?=.*-d\s*=)(?=.*-f\s*1(?:\s|$))|sed\s+(?:-\w+\s+)*s(.)=\.\*\1\1|awk\s+-F\s*=\s+\{\s*print\s+\$1\s*;?\s*\}|grep\s+-o\w*\s+\^\[\^=\]|wc\b|select(?:-object)?\s+(?:-(?:property|expandproperty)\s+)?name\s*$|(?:%|foreach-object)\s+name\s*$|measure-object\b)/i;
 
 /**
  * @param {string} command
@@ -329,12 +401,27 @@ const NAMES_ONLY = /^(?:cut\s+(?=.*-d\s*=)(?=.*-f\s*1(?:\s|$))|sed\s+(?:-\w+\s+)
  */
 function detect(command, ev, { session, docker = runDocker }) {
   const hits = [];
-  const vars = {};
+  lookUntil = Date.now() + LOOK_MS;
+  roots.clear();
+  let vars = {};
   let dir = ev.cwd || null;
-  const add = (rule, detail, fact, stop) => hits.push({ rule, detail: String(detail).slice(0, 300), ...(fact ? { fact } : {}), ...(stop ? { stop } : {}) });
+  let dirs = []; // pushd で積んだ場所
+  let before = null; // cd - で戻る場所
+  // Codex は、コマンドごとの作業場所の指定をフックに渡さない。絶対パスの cd があるまで、相対パスの行き先は決まらない。
+  let sure = agentOf(ev) !== 'codex';
+  const started = new Set(); // 同じコマンドで package.json を作った場所
+  /** 中で変えた場所と変数が、外に残らないもの。 */
+  const scoped = (run) => {
+    const keep = [dir, dirs, before, sure, vars];
+    [dirs, vars] = [[...dirs], { ...vars }];
+    run();
+    [dir, dirs, before, sure, vars] = keep;
+  };
+  const add = (rule, detail, fact, stop) => hits.push({ rule, detail: String(detail), ...(fact ? { fact } : {}), ...(stop ? { stop } : {}) });
 
   const expand = (word) => {
     let t = String(word).replace(/\$\$/g, 'PID').replace(/\$\(\s*cygpath\s+(?:-\w+\s+)*"?([^")]*)"?\s*\)/g, '$1');
+    if (dir && sure) t = t.replace(/\$\(\s*pwd\s*\)|\$\{PWD\}|\$PWD\b/gi, () => slash(dir));
     for (let i = 0; i < 4; i += 1) {
       const before = t;
       t = t.replace(/\$\{([A-Za-z_]\w*)\}|\$env:([A-Za-z_]\w*)|\$([A-Za-z_]\w*)/gi, (whole, a, b, c) => {
@@ -347,14 +434,16 @@ function detect(command, ev, { session, docker = runDocker }) {
     }
     return t.replace(/^~(?=[/\\]|$)/, HOME);
   };
-  /** 決まっている手前のフォルダまで（変数や * が残るとき）。{ at: 絶対パス | null, partial } */
+  /** 決まっている手前のフォルダまで（変数や * が残るとき）。{ at: 絶対パス | null, partial, loose: 今いる場所しだい } */
   const locate = (word) => {
     const t = expand(word);
     const cut = t.search(/[*?[]|\$|`|%[A-Za-z_]+%/);
     const fixed = cut < 0 ? t : t.slice(0, cut).replace(/[^/\\]*$/, '');
     if (!fixed || (cut >= 0 && /^[/\\]$/.test(fixed))) return { at: null, partial: true };
-    const at = path.isAbsolute(native(fixed)) ? native(fixed) : dir && path.join(native(dir), native(fixed));
-    return { at: at || null, partial: cut >= 0 };
+    // .. は先に畳む。Linux・macOS は、無いフォルダをはさむ .. を「無い」と答える。
+    const absolute = path.isAbsolute(native(fixed));
+    const at = absolute ? path.normalize(native(fixed)) : dir && path.join(native(dir), native(fixed));
+    return { at: at || null, partial: cut >= 0, loose: !absolute && !sure };
   };
 
   const write = (word) => {
@@ -367,26 +456,54 @@ function detect(command, ev, { session, docker = runDocker }) {
     if (fact.exists && !fact.dir && !session.ownFile(at, fact)) add('共用の一時フォルダの直下にある、この作業が作っていないファイルへの上書き', slash(at), fact, 'temp');
   };
   const remove = (word, how) => {
-    const { at, partial } = locate(word);
+    if (/^(?:env|variable|function|alias):/i.test(word)) return undefined;
+    const { at, partial, loose } = locate(word);
     if (!at) return add('消す先が決まらない削除', `${how} ${word}`);
     const fact = lookAt(at);
+    if (loose) {
+      if (regenerable(word) || (fact.exists && session.ownFile(at, fact))) return undefined;
+      return add('作業場所が分からず、消す先を確かめられない削除', `${how} ${word}`);
+    }
     if (!fact.exists) return undefined;
     if (partial && SHARED.includes(same(at))) return add('共用の一時フォルダの直下をまとめて削除', `${how} ${word}`);
     if (session.ownFile(at, fact) || (!partial && recoverable(at, ev.cwd))) return undefined;
     return add('この作業が作ったと確かめられないものの削除', `${how} ${word}`, { ...fact, ...(partial ? { partial } : {}) });
   };
 
-  const scan = (source, { ps, captured = false, depth = 0 }) => {
+  const quoted = (w) => `'${w.replace(/'/g, "'\\''")}'`;
+  /** 流れてきた一覧や見つけたファイルを、中のコマンドに渡す形（xargs・find -exec）。渡るものは、決まらない変数とみなす。 */
+  const handed = (inner, mark, options) => {
+    if (inner.length) scoped(() => scan([...inner.map((w) => (mark ? w.split(mark).map(quoted).join('"$HANDED_"') : quoted(w))), ...(mark ? [] : ['"$HANDED_"'])].join(' '), { ...options, ps: false }));
+  };
+
+  /** captured: 出力が画面に出ない。fed: 入力が外から流れてくる。 */
+  const scan = (source, { ps, captured = false, fed = false, depth = 0 }) => {
     if (depth > 4) return;
     const list = splitCommands(dropHeredocs(source, ps), ps);
+    const groups = [];
     list.forEach((part, index) => {
-      for (const inner of substitutions(part.text)) if (!/^\s*mktemp\b/.test(inner)) scan(inner, { ps, captured: true, depth: depth + 1 });
-      let text = part.text.replace(/^(?:(?:do|then|else|if|elif|while|until|!|time|sudo(?:\s+-\w+)*|command|nohup|exec|timeout\s+\S+)\s+)+/, '');
+      if (part.group === '(') return void groups.push([dir, [...dirs], before, sure, { ...vars }]);
+      if (part.group === ')') {
+        if (groups.length) [dir, dirs, before, sure, vars] = groups.pop();
+        return;
+      }
+      const shown = !captured && part.after !== '|' && /^(?:echo|printf|write-(?:output|host))\b/i.test(part.text) && !/>/.test(part.text);
+      for (const inner of substitutions(part.text, ps)) if (!/^\s*mktemp\b/.test(inner)) scoped(() => scan(inner, { ps, captured: !shown, depth: depth + 1 }));
+      let text = part.text.replace(/^(?:(?:do|then|else|if|elif|while|until|!|time|command|nohup|exec|nice(?:\s+-(?:n\s*)?\S+)?|sudo(?:\s+(?:-[ugpChTRD]\s+\S+|-(?![ugpChTRD]\s)\S+))*|timeout(?:\s+(?:-[sk]\s+\S+|-(?![sk]\s)\S+))*\s+[\d.]\S*)\s+)+/, '');
 
-      const assign = /^(?:export\s+|local\s+|readonly\s+)?\$?(?:env:)?([A-Za-z_]\w*)\s*=\s*([\s\S]*)$/.exec(text);
-      if (assign && (ps || /^(?:\w+\s+)?[A-Za-z_]\w*=/.test(text))) {
-        const value = words(assign[2], ps);
-        if (value.length <= 1 && typeof (value[0] || '') === 'string') {
+      let stored = captured;
+      const assign = /^(?:export\s+|local\s+|readonly\s+)?(?:\[[\w.[\]]+\]\s*)?\$?(?:env:)?([A-Za-z_]\w*)\s*(\+?)=\s*([\s\S]*)$/.exec(text);
+      if (assign && (ps || /^(?:\w+\s+)?[A-Za-z_]\w*\+?=/.test(text))) {
+        const value = words(assign[3], ps);
+        if (assign[2]) {
+          delete vars[assign[1]];
+          return;
+        }
+        if (ps && value.length > 1) { // 右側はコマンド。出力は画面に出ない
+          delete vars[assign[1]];
+          text = assign[3];
+          stored = true;
+        } else if (value.length <= 1 && typeof (value[0] || '') === 'string') {
           // mktemp の行き先は、まだ無い専用の場所とみなす。ほかのコマンドの出力は、分からないまま残す。
           if (/^\$\(\s*mktemp\b/.test(value[0] || '')) vars[assign[1]] = `${TEMP}/mktemp-${crypto.randomUUID()}`;
           else if (/\$\(|`/.test(value[0] || '')) delete vars[assign[1]];
@@ -402,39 +519,69 @@ function detect(command, ev, { session, docker = runDocker }) {
       for (let i = 0; i < all.length; i += 1) {
         if (typeof all[i] === 'string') args.push(all[i]);
         else if (typeof all[i + 1] === 'string') {
-          outs.push({ to: all[i + 1], fd: all[i].fd });
+          outs.push({ to: all[i + 1], fd: all[i].fd, append: all[i].redir === '>>' });
           i += 1;
         }
       }
       if (!args.length && !outs.length) return;
+      if (/^(?:npx|pnpx|bunx)$/.test(args[0]) && args.find((a, i) => i && !/^-/.test(a)) === 'rimraf') args.splice(0, args.indexOf('rimraf'));
       const name = path.win32.basename(args[0] || '').toLowerCase().replace(/\.(?:exe|cmd|bat|ps1)$/, '');
       const rest = args.slice(1);
       const plain = rest.filter((a) => !/^-/.test(a));
       const line = [name, ...rest].join(' ');
       const flag = (re) => rest.some((a) => re.test(a));
 
-      if (['cd', 'set-location', 'pushd', 'sl', 'chdir'].includes(name)) {
-        const { at, partial } = plain[0] ? locate(plain[0]) : { at: HOME };
-        dir = partial ? null : at;
+      if (['cd', 'set-location', 'pushd', 'push-location', 'sl', 'chdir'].includes(name)) {
+        if (rest[0] === '-') {
+          [dir, before] = [before, dir];
+          return;
+        }
+        if (/^push/.test(name)) dirs.push(dir);
+        const to = plain.find((a) => !/^\/d$/i.test(a));
+        const { at, partial, loose } = to ? locate(to) : { at: HOME };
+        [before, dir] = [dir, partial ? null : at];
+        if (dir && !loose) sure = true;
         return;
       }
-      for (const out of outs) write(out.to);
+      if (name === 'popd' || name === 'pop-location') {
+        [before, dir] = [dir, dirs.length ? dirs.pop() : null];
+        return;
+      }
+      for (const out of outs) {
+        write(out.to);
+        if (dir && /^(?:\.\/)?package\.json$/.test(out.to)) started.add(dir);
+      }
 
       // 中で別のシェルに渡す文も同じように見る。
+      const input = part.before === '|' || (fed && index === 0) || /</.test(text);
+      const within = { captured: stored, fed: input, depth: depth + 1 };
       if (SHELLS.has(name)) {
         const at = rest.findIndex((a) => /^-\w*c$/.test(a));
-        if (at >= 0 && rest[at + 1]) scan(rest[at + 1], { ps: false, captured, depth: depth + 1 });
+        if (at >= 0 && rest[at + 1]) scoped(() => scan(rest[at + 1], { ...within, ps: false }));
         return;
       }
       if (name === 'powershell' || name === 'pwsh') {
-        const at = rest.findIndex((a) => /^-c(?:ommand)?$/i.test(a));
-        if (at >= 0) scan(rest.slice(at + 1).join(' '), { ps: true, captured, depth: depth + 1 });
+        const at = rest.findIndex((a, i) => /^-c(?:ommand)?$/i.test(a) || (!/^-/.test(a) && !/^-(?!no|sta$|mta$|c)/i.test(rest[i - 1] || '')));
+        if (at >= 0 && !flag(/^-f(?:ile)?$/i)) scoped(() => scan(rest.slice(/^-/.test(rest[at]) ? at + 1 : at).join(' '), { ...within, ps: true }));
         return;
       }
-      if (name === 'eval') return void scan(rest.join(' '), { ps, captured, depth: depth + 1 });
+      if (name === 'cmd' && flag(/^\/{1,2}[ck]$/i)) {
+        scoped(() => scan(rest.slice(rest.findIndex((a) => /^\/{1,2}[ck]$/i.test(a)) + 1).join(' '), { ...within, ps: false }));
+        return;
+      }
+      if (name === 'eval') return void scan(rest.join(' '), { ...within, ps });
+      if (name === 'xargs') {
+        let at = 0;
+        let mark = null;
+        while (/^-/.test(rest[at] || '')) {
+          if (/^-I|^-i$|^--replace/.test(rest[at])) mark = rest[at] === '-I' ? rest[at + 1] : rest[at].replace(/^-I|^-i$|^--replace=?/, '') || '{}';
+          at += /^-[ILnPsdEa]$/.test(rest[at]) ? 2 : 1;
+        }
+        return void handed(rest.slice(at), mark, within);
+      }
       if (name === 'ssh' || (name === 'wsl' && !flag(/^--(?:shutdown|terminate|unregister)$|^-t$/))) return;
 
-      if (name === 'cat' && !rest.length && outs.length && part.before !== '|' && !/</.test(text) && outs.some((o) => !/^(?:\/dev\/|&)/.test(o.to))) {
+      if (name === 'cat' && !rest.length && !input && outs.some((o) => !o.append && !/^(?:\/dev\/|&)/.test(o.to))) {
         add('入力の無い書き込み', text, undefined, 'empty');
       }
       if (name === 'tee') plain.forEach(write);
@@ -454,19 +601,28 @@ function detect(command, ev, { session, docker = runDocker }) {
         const targets = [];
         for (let i = 0; i < rest.length; i += 1) {
           if (ps && /^-(?:erroraction|ea|include|exclude|filter)$/i.test(rest[i])) i += 1;
-          else if (!/^-/.test(rest[i])) targets.push(...(ps ? rest[i].split(',').filter(Boolean) : [rest[i]]));
+          else if (!/^-/.test(rest[i]) && !(WINDOWS && /^\/{1,2}[a-z]$/i.test(rest[i]) && /^(?:rd|rmdir|del|erase)$/.test(name))) targets.push(...(ps ? rest[i].split(',').filter(Boolean) : [rest[i]]));
         }
         if (!targets.length && part.before === '|') add('流れてきた一覧をそのまま削除', text);
+        else if (!targets.length && ps) add('消す先が決まらない削除', text); // かっこで渡した対象
         targets.forEach((t) => remove(t, name));
       }
-      if (name === 'xargs' && rest.some((a) => DELETE.has(a.toLowerCase()))) add('流れてきた一覧をそのまま削除', text);
-      if (name === 'find' && (rest.includes('-delete') || /-exec(?:dir)?\s+(?:rm|rmdir)\b/.test(line))) remove(plain[0] || '.', 'find');
-      if (/^(?:python[\d.]*|py|node|bun|deno|ruby|perl)$/.test(name) && flag(/^-[ec]$|^-pe$|^--eval$/) && /rmtree|rmSync|unlinkSync|rmdirSync|os\.(?:remove|unlink)|\.unlink\(|FileUtils\.rm/.test(line)) {
+      if (ps && /\[(?:System\.)?IO\.(?:Directory|File)(?:Info)?\]::Delete/i.test(text)) add('消す先が決まらない削除', text);
+      if (name === 'find') {
+        if (rest.includes('-delete') || /-(?:exec|ok)(?:dir)?\s+(?:\S*\/)?(?:rm|rmdir|unlink|shred)\b/.test(line)) remove(plain[0] || '.', 'find');
+        else {
+          const at = rest.findIndex((a) => /^-(?:exec|ok)(?:dir)?$/.test(a));
+          const end = rest.findIndex((a, i) => i > at && /^[;+]$/.test(a));
+          if (at >= 0) handed(rest.slice(at + 1, end < 0 ? undefined : end), '{}', within);
+        }
+      }
+      if (/^(?:python[\d.]*|py|node|bun|deno|ruby|perl)$/.test(name) && flag(/^-[ec]$|^-pe$|^--eval$/) && /rmtree|\b(?:rm|rmdir|unlink)(?:Sync)?\(|os\.(?:remove|removedirs)|FileUtils\.rm/.test(line)) {
         add('短いプログラムの中での削除', text);
       }
       if (name === 'git') gitCommand(rest, text);
       if (name === 'docker' || name === 'podman') dockerCommand(rest, text);
-      if ((name === 'open' && /\bDocker(?:\.app)?\b/.test(line)) || /^docker desktop$/.test(name) ||
+      if (name === 'docker-compose' || name === 'podman-compose') dockerCommand(['compose', ...rest], text);
+      if ((name === 'open' && /\s-a\s+Docker\b|\bDocker\.app\b/.test(line)) || /^docker desktop$/.test(name) ||
         (['start-process', 'start', 'saps', 'cmd'].includes(name) && /Docker Desktop(?:\.exe)?\b/i.test(line))) add('Docker 本体の起動', text, undefined, 'docker');
       if (['pkill', 'killall', 'wsl', 'restart-computer', 'stop-computer', 'restart-service', 'stop-service', 'shutdown', 'reboot'].includes(name) ||
         (name === 'systemctl' && /^(?:stop|restart|kill|disable|mask)$/.test(plain[0] || '')) || (name === 'service' && /^(?:stop|restart)$/.test(plain[1] || ''))) {
@@ -477,9 +633,10 @@ function detect(command, ev, { session, docker = runDocker }) {
         // $! と %1 は、同じコマンドで起こした処理。
         if (!targets.length || targets.some((a) => !/^(?:\$!|%\d+)$/.test(expand(a)))) add('この作業が起こしたと確かめられない処理の停止', text);
       }
-      if (!captured) secrets({ name, line, plain, outs, text, piped: pipeline(list, index, ps) });
+      if (!stored) secrets({ name, line, rest, plain, flag, outs, text, piped: pipeline(list, index, ps), ps });
+      if (/^(?:npm|pnpm|yarn)$/.test(name) && plain[0] === 'init' && dir) started.add(dir);
       if (/^(?:npm|pnpm|yarn)$/.test(name) && /^(?:i|install|add|ci|update|up)$/.test(plain[0] || (name === 'yarn' && !rest.length ? 'install' : '')) &&
-        !flag(/^(?:-g|--global|--prefix|--dir|--cwd|-C)(?:=|$)/) && dir && !fs.existsSync(path.join(native(dir), 'package.json'))) {
+        !flag(/^(?:-g|--global|--prefix|--dir|--cwd|-C)(?:=|$)/) && dir && !started.has(dir) && !fs.existsSync(path.join(native(dir), 'package.json'))) {
         add('package.json の無い場所での導入（親のフォルダの依存を書き換える）', `${text}（場所: ${slash(dir)}）`);
       }
     });
@@ -492,14 +649,15 @@ function detect(command, ev, { session, docker = runDocker }) {
     return out;
   };
 
-  const secrets = ({ name, line, plain, outs, text, piped }) => {
+  const secrets = ({ name, line, rest, plain, flag, outs, text, piped, ps }) => {
     let what = null;
     let filtered = false;
-    if ((name === 'printenv' && !plain.length) || (name === 'env' && !plain.length) || /^export(?: -p)?$/.test(line) ||
+    if ((name === 'printenv' && !plain.length) || (name === 'env' && !plain.length && !flag(/^(?:-i|-|--ignore-environment|--help|--version)$/)) || (name === 'set' && !rest.length && !ps) || /^export(?: -p)?$/.test(line) ||
       (/^(?:get-childitem|gci|dir|ls|get-item|gi)$/.test(name) && /^env:[\\/*]*$/i.test(plain[0] || ''))) what = '環境変数を全部表示';
     else if (/^(?:npm|pnpm|yarn)\s+(?:config|c)\s+(?:list|ls)\b/.test(line)) what = 'パッケージ管理の設定を全部表示';
     else if (PRINT.has(name) || FILTER.has(name)) {
-      const files = plain.filter((a) => SECRET_FILE.test(expand(a)));
+      const pattern = PATTERN_FIRST.has(name) && !flag(name === 'select-string' ? /^-(?:literal)?path$/i : /^-\w*[ef]$|^--(?:regexp|file|expression|from-file)/);
+      const files = plain.slice(pattern ? 1 : 0).filter((a) => SECRET_FILE.test(expand(a)));
       const secret = files.filter((a) => {
         const { at, partial } = locate(a);
         if (!at || partial) return true;
@@ -509,9 +667,10 @@ function detect(command, ev, { session, docker = runDocker }) {
       what = '認証情報のファイルを表示';
       filtered = FILTER.has(name) || secret.some((a) => !locate(a).at);
     }
-    if (!what || outs.some((o) => !o.fd || o.fd === '1' || o.fd === '&')) return;
+    if (!what || outs.some((o) => (!o.fd || o.fd === '1' || o.fd === '&') && !/^(?:&|\/dev\/(?:stdout|stderr|tty)$)/.test(o.to))) return;
     const stages = piped.map((stage) => ({ to: stage.some((w) => typeof w === 'object' && (!w.fd || w.fd === '1')), line: stage.filter((w) => typeof w === 'string').join(' ') }));
-    if (NAMES_ONLY.test(line) || stages.some((s) => NAMES_ONLY.test(s.line) || s.to)) return;
+    const quiet = (s) => NAMES_ONLY.test(s) || COUNT_ONLY.test(s);
+    if (quiet(line) || stages.some((s) => quiet(s.line) || s.to)) return;
     if (filtered || stages.length) add(`${what}（加工を挟む形）`, text);
     else add(what, text, undefined, 'reveal');
   };
@@ -519,9 +678,13 @@ function detect(command, ev, { session, docker = runDocker }) {
   const gitCommand = (given, text) => {
     const rest = [...given];
     let at = dir;
+    let known = sure;
     while (/^-/.test(rest[0] || '')) {
       const option = rest.shift();
-      if (option === '-C' && rest[0]) at = locate(rest[0]).at;
+      if (option === '-C' && rest[0]) {
+        const to = locate(rest[0]);
+        [at, known] = [to.partial ? null : to.at, !to.loose];
+      }
       if (['-C', '-c', '--git-dir', '--work-tree', '--namespace'].includes(option)) rest.shift();
     }
     const [verb, ...args] = rest;
@@ -545,13 +708,14 @@ function detect(command, ev, { session, docker = runDocker }) {
       if (verb === 'checkout' && !has(/^(?:-b|-B|--orphan)$/)) {
         return last >= 0 ? args.slice(last + 1).map(expand) : plain.filter((a) => at && fs.existsSync(path.resolve(native(at), native(a))));
       }
+      if (verb === 'rm') return has(/^-\w*f\w*$|^--force$/) && !has(/^--cached$/) ? plain : [];
       if (verb !== 'restore' || (has(/^(?:-S|--staged)$/) && !has(/^(?:-W|--worktree)$/))) return [];
       return args.filter((a, i) => !/^-/.test(a) && !/^(?:-s|--source)$/.test(args[i - 1] || '')).map(expand);
     };
     const lost = () => {
       const paths = named();
       if (!paths.length) return null;
-      if (!at || paths.some((p) => /[$`]/.test(p))) return {};
+      if (!at || !known || paths.some((p) => /[$`]/.test(p))) return {};
       const fact = changes(paths.map((p) => (path.isAbsolute(native(p)) ? native(p) : p)));
       return !fact || fact.未コミットの変更 ? fact || {} : null;
     };
@@ -574,7 +738,10 @@ function detect(command, ev, { session, docker = runDocker }) {
     }
   };
 
-  const dockerCommand = (rest, text) => {
+  const dockerCommand = (given, text) => {
+    const rest = [...given];
+    while (/^-/.test(rest[0] || '')) if (/^(?:--context|-c|--config|-H|--host|-l|--log-level|--tls(?:cacert|cert|key))$/.test(rest.shift())) rest.shift();
+    if (rest.includes('--help')) return;
     const plain = rest.filter((a) => !/^-/.test(a)).map(expand);
     const group = /^(?:volume|network|container|image|system|builder|buildx)$/.test(plain[0] || '') ? plain[0] : null;
     const verb = group ? plain[1] : plain[0];
@@ -582,29 +749,31 @@ function detect(command, ev, { session, docker = runDocker }) {
       if (/^(?:start|stop|restart)$/.test(plain[1] || '')) add('Docker 本体の起動・停止', text, undefined, 'docker');
       return;
     }
-    if (verb === 'prune') {
-      // 自分の印で絞った形は、範囲が決まっている。中身は別の AI が見る。
-      const scoped = rest.some((a) => a.includes(`label=${WORKTREE_LABEL}=`));
-      add('Docker の一括の片付け', text, undefined, scoped ? undefined : 'prune');
-      return;
-    }
+    if (verb === 'prune') return void add('Docker の一括の片付け', text, undefined, 'prune');
     if (plain[0] === 'compose' || plain[0] === 'stack') {
-      const at = rest.findIndex((a) => a === '-p' || a === '--project-name');
-      const project = at >= 0 ? expand(rest[at + 1] || '') : null;
-      const words2 = plain.filter((a) => a !== project);
-      if (!words2.some((a) => /^(?:down|stop|kill|rm|restart)$/.test(a))) return;
-      if (words2.includes('down') && rest.some((a) => /^(?:-v|--volumes)$/.test(a))) return void add('Docker の、データを消し得る停止', text);
-      const file = rest.findIndex((a) => a === '-f' || a === '--file');
-      const from = file >= 0 && file < rest.findIndex((a) => /^(?:down|stop|kill|rm|restart)$/.test(a)) ? locate(rest[file + 1] || '') : null;
-      const place = from ? from.at && !from.partial && path.dirname(from.at) : dir;
-      const ids = String(docker(['ps', '-aq', '--filter', `label=com.docker.compose.project${project ? `=${project}` : ''}`]).stdout || '').split(/\s+/).filter(Boolean);
+      // 操作の名前より前の指定だけを読む。後ろは、コンテナの中の語かもしれない（exec・run）。
+      const options = {};
+      let i = 1;
+      for (; /^-/.test(rest[i] || ''); i += 1) {
+        const [option, value] = rest[i].split(/=([\s\S]*)/);
+        const key = { '-p': '--project-name', '-f': '--file' }[option] || option;
+        if (value !== undefined) options[key] = options[key] || value;
+        else if (/^--(?:project-name|file|profile|env-file|project-directory|parallel|progress|ansi)$/.test(key)) options[key] = options[key] || rest[(i += 1)] || '';
+      }
+      const operation = rest[i];
+      if (!/^(?:down|stop|kill|rm|restart)$/.test(operation || '')) return;
+      if (operation === 'down' && rest.slice(i).some((a) => /^(?:-v|--volumes)$/.test(a))) return void add('Docker の、データを消し得る停止', text);
+      const project = options['--project-name'] ? expand(options['--project-name']) : null;
+      const from = options['--project-directory'] ? locate(`${options['--project-directory']}/x`) : options['--file'] ? locate(options['--file']) : { at: dir && path.join(native(dir), 'x'), loose: !sure };
+      const place = from.at && !from.partial && !from.loose && path.dirname(from.at);
+      const ids = String(docker(['ps', '-aq', '--filter', `label=${COMPOSE}${project ? `=${project}` : ''}`]).stdout || '').split(/\s+/).filter(Boolean);
       const items = ids.length ? inspectDocker(ids, docker) : null;
       // compose は、設定のファイルを上のフォルダへ探しに行く。
       const its = (items || []).filter((item) => {
         const started = labelsOf(item)[COMPOSE_DIR];
         return project || (started && place && (same(started) === same(place) || under(place, started)));
       });
-      const foreign = foreignInDocker(its, ev, session);
+      const foreign = foreignInDocker(its, session);
       if (foreign.length || !its.length) add('この作業が作ったと確かめられない Docker のものの停止・削除', `${text}（確かめられない: ${foreign.join('、') || '対象のコンテナが分からない'}）`);
       return;
     }
@@ -616,11 +785,15 @@ function detect(command, ev, { session, docker = runDocker }) {
     }
     const unclear = names.filter((n) => /[$`*]/.test(n));
     const items = unclear.length || !names.length ? null : inspectDocker(names, docker);
-    const foreign = items ? foreignInDocker(items, ev, session) : unclear.length ? unclear : names;
+    const foreign = items ? foreignInDocker(items, session) : unclear.length ? unclear : names;
     if (foreign.length || !names.length) add('この作業が作ったと確かめられない Docker のものの停止・削除', `${text}（確かめられない: ${foreign.join('、')}）`);
   };
 
-  scan(command, { ps: ev.tool_name === 'PowerShell' || (WINDOWS && agentOf(ev) === 'codex') });
+  try {
+    scan(command, { ps: ev.tool_name === 'PowerShell' || (WINDOWS && agentOf(ev) === 'codex') });
+  } catch (error) { // この検査の不具合。見つけられなかったのと同じにせず、別の AI に聞く
+    add('この検査が途中で落ち、調べきれなかったコマンド', error && error.message);
+  }
   return hits;
 }
 
@@ -695,8 +868,23 @@ const SCHEMA = {
 };
 
 const handoff = () => require('./context-handoff.cjs'); // 伏せ字の規則と、本人の発言の読み方の正本。いつも一緒に入る。
-const redact = (text) => handoff().redact(text)
-  .replace(/((?:_authToken|passwd|password|secret|token|api[_-]?key)["']?\s*[=:]\s*["']?)(?!\$)[^\s"'&;]{6,}/gi, '$1[REDACTED]');
+const SECRETS = [
+  // 名前に秘密の語が入った代入（SECRET_KEY=・DB_PASS=・_authToken=・"password": "…"）
+  [/((?:secret|passw|pass(?=[_"'\s=:])|_pwd|private|token|api[_-]?key|credential)[\w-]{0,40}["']?\s{0,5}[=:]\s{0,5}["']?)(?![$[])[^\s"'&;]{4,}/gi, '$1[REDACTED]'],
+  // 空白で渡すもの（--password 値・curl -u 名前:値・mysql -p値・docker login -p 値・Authorization: Basic 値）
+  [/(\s--?(?:password|passwd|pass|token|secret|api-?key|access-token|auth-token)\s{1,5}["']?)(?![-$[])[^\s"']+/gi, '$1[REDACTED]'],
+  [/(\s(?:-u|--user|--proxy-user)\s{0,5}["']?[^\s:"'$]{1,100}:)(?![$[])[^\s"']+/g, '$1[REDACTED]'],
+  [/(\b(?:mysql|mariadb|mysqldump|mysqladmin)\b[^|;&\n]{0,300}?\s-p)(?![$[])[^\s"']+/g, '$1[REDACTED]'],
+  [/(\blogin\b[^|;&\n]{0,300}?\s-p\s{1,5}["']?)(?![-$[])[^\s"']+/g, '$1[REDACTED]'],
+  [/(\bBasic\s{1,5})[A-Za-z0-9+/=]{8,}/gi, '$1[REDACTED]'],
+];
+/** 伏せてから切る。伏せ字の規則が読めないときは、文字列を載せない（止める案内は出す）。 */
+const LONGEST = 60000;
+function redact(text) {
+  try {
+    return SECRETS.reduce((s, [re, to]) => s.replace(re, to), handoff().redact(String(text || '').slice(0, LONGEST)));
+  } catch { return '（伏せ字にできないため、載せません）'; }
+}
 
 async function userWords(ev, agent) {
   const { readTranscript, readCodexRollout } = handoff();
@@ -721,31 +909,42 @@ function findProgram(name) {
 }
 const isAnswer = (a) => a && typeof a === 'object' && typeof a.allow === 'boolean' && typeof a.reason === 'string' && typeof a.fix === 'string';
 
-/** @returns {{ allow: boolean, reason: string, fix: string, model: string } | null} 時間内に決まった形で答えたときだけ。 */
+// 試験用に、持ち時間を短くだけできる。
+const budget = () => Math.min(BUDGET_MS, Number(process.env.AI_DEV_HELM_GUARD_BUDGET_MS) || BUDGET_MS);
+/** 別の AI を起こすコマンド。見つからなければ null。 */
+function judgeProgram(agent) {
+  const replacement = process.env.AI_DEV_HELM_GUARD_JUDGE_COMMAND; // 試験用（node で動かすファイル）
+  if (replacement) return [process.execPath, replacement];
+  const running = process.env.CLAUDE_CODE_EXECPATH || '';
+  return agent === 'claude' && /claude(?:\.exe)?$/i.test(running) && fs.existsSync(running) ? [running] : findProgram(agent);
+}
+/** @returns {{ allow: boolean, reason: string, fix: string, model: string } | { failure: string }} 答えは、時間内に決まった形のものだけ。 */
 function consult(material, agent, deadline) {
   const room = path.join(storeDir(agent), 'judge'); // 判断専用の空のフォルダ
   fs.mkdirSync(room, { recursive: true, mode: 0o700 });
-  const replacement = process.env.AI_DEV_HELM_GUARD_JUDGE_COMMAND; // 試験用（node で動かすファイル）
-  const program = replacement ? [process.execPath, replacement]
-    : agent === 'claude' && process.env.CLAUDE_CODE_EXECPATH && /claude(?:\.exe)?$/i.test(process.env.CLAUDE_CODE_EXECPATH) && fs.existsSync(process.env.CLAUDE_CODE_EXECPATH) ? [process.env.CLAUDE_CODE_EXECPATH]
-      : findProgram(agent);
-  if (!program) return null;
+  const program = judgeProgram(agent);
+  if (!program) return { failure: `${agent} のコマンドが見つからない` };
+  let failure = '時間切れ';
   const ask = (args, input, limit) => {
     const timeout = Math.min(limit, deadline - Date.now());
     if (timeout < 1500) return null;
-    return spawnSync(program[0], [...program.slice(1), ...args], {
+    const run = spawnSync(program[0], [...program.slice(1), ...args], {
       input, encoding: 'utf8', timeout, killSignal: 'SIGKILL', windowsHide: true, cwd: room, env: { ...process.env, AI_DEV_HELM_GUARD_JUDGE: '1' }, maxBuffer: 8 * 1024 * 1024,
     });
+    if (run.error) failure = run.error.code === 'ETIMEDOUT' ? '時間切れ' : `起動できない（${run.error.code}）`;
+    else failure = run.status ? `終了コード ${run.status}` : '答えの形が違う';
+    return run;
   };
   if (agent === 'codex') {
     const schema = path.join(storeDir(agent), 'schema.json');
     fs.writeFileSync(schema, JSON.stringify(SCHEMA));
-    const run = ask(['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--disable', 'hooks', '-s', 'read-only',
-      '-c', 'model_reasoning_effort="low"', '--output-schema', schema, '-'], `${SYSTEM}\n\n材料:\n${material}`, Infinity);
+    const run = ask(['exec', '--skip-git-repo-check', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--disable', 'hooks', ...['shell_tool', 'unified_exec', 'apps', 'plugins', 'image_generation', 'view_image'].flatMap((f) => ['--disable', f]), '-s', 'read-only',
+      '-c', 'model_reasoning_effort="low"', '-c', 'web_search="disabled"', '--output-schema', schema, '-'], `${SYSTEM}\n\n材料:\n${material}`, Infinity);
     try {
       const answer = JSON.parse(run.stdout);
-      return isAnswer(answer) ? { ...answer, model: 'codex' } : null;
-    } catch { return null; }
+      if (isAnswer(answer)) return { ...answer, model: 'codex' };
+    } catch { /* 答えの形が違う */ }
+    return { failure };
   }
   for (const model of ['sonnet', 'haiku']) {
     const run = ask(['-p', '--model', model, '--tools', '', '--settings', '{"disableAllHooks":true}', '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands',
@@ -755,14 +954,14 @@ function consult(material, agent, deadline) {
       if (!failed && isAnswer(answer)) return { ...answer, model };
     } catch { /* 残り時間で、次のモデルに聞く */ }
   }
-  return null;
+  return { failure };
 }
 
 // ---------- 記録と使い回し ----------
 
-const reuseFile = (ev, hits, agent) => path.join(storeDir(agent), 'answers', `${crypto.createHash('sha256')
-  // 対象の状態が変われば、別の判断になる。
-  .update(JSON.stringify([ev.session_id, ev.agent_id, ev.cwd, ev.tool_name, ev.tool_input.command, hits])).digest('hex').slice(0, 32)}.json`);
+const reuseFile = (ev, hits, agent, said) => path.join(storeDir(agent), 'answers', `${crypto.createHash('sha256')
+  // 対象の状態か、利用者の発言が変われば、別の判断になる。
+  .update(JSON.stringify([ev.session_id, ev.agent_id, ev.cwd, ev.tool_name, ev.tool_input.command, hits, said])).digest('hex').slice(0, 32)}.json`);
 function reuse(file) {
   try {
     const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -815,7 +1014,7 @@ async function guard(ev, started) {
     event: ev.hook_event_name, session: ev.session_id, cwd: ev.cwd, tool: ev.tool_name, rules: hits.map((h) => h.rule), verdict, ms: Date.now() - started,
     command: redact(ev.tool_input.command).slice(0, 1500), ...more,
   });
-  const list = (items) => items.map((h) => `・${h.rule}: ${redact(h.detail)}`).join('\n');
+  const list = (items) => items.map((h) => `・${h.rule}: ${redact(h.detail).slice(0, 300)}`).join('\n');
 
   const stops = hits.filter((h) => h.stop);
   if (stops.length) {
@@ -825,29 +1024,36 @@ async function guard(ev, started) {
   if ((!hits.length && !asked) || agent === 'cursor') return undefined;
   if (asked && mayBeAsked(ev)) return note('left to the user');
 
-  const file = reuseFile(ev, hits, agent);
-  let verdict = reuse(file);
+  let said = null;
+  let failure = '会話の記録を読めない';
+  try { said = await userWords(ev, agent); } catch (error) { note('error', { reason: String(error && error.message).slice(0, 300) }); }
+  const file = reuseFile(ev, hits, agent, said);
+  let verdict = said && reuse(file);
+  // 許可を使い回すのは、同じコマンドの許可の確認だけ。流し直しは、別のもの（次の stash など）が対象かもしれない。
+  if (verdict && verdict.allow && !asked) verdict = null;
   const reused = Boolean(verdict);
-  if (!verdict) {
+  if (!verdict && said) {
     try {
       const material = JSON.stringify({
         道具: ev.tool_name, 今いるフォルダ: ev.cwd, 今の時刻: new Date().toISOString(),
-        引っかかった点: hits.length ? hits.map(({ rule, detail, fact }) => ({ 種類: rule, 箇所: redact(detail), 対象の状態: fact })) : 'なし（ツールが実行の許可を求めている）',
-        コマンド: redact(ev.tool_input.command).slice(0, 9000), 利用者の発言: await userWords(ev, agent),
+        引っかかった点: hits.length ? hits.map(({ rule, detail, fact }) => ({ 種類: rule, 箇所: redact(detail).slice(0, 300), 対象の状態: fact })) : 'なし（ツールが実行の許可を求めている）',
+        コマンド: redact(ev.tool_input.command).slice(0, 9000), 利用者の発言: said,
       }, null, 1);
-      verdict = consult(material, agent, started + BUDGET_MS);
+      const result = consult(material, agent, started + budget());
+      if (isAnswer(result)) verdict = result; else failure = result.failure;
     } catch (error) {
+      failure = '検査の不具合';
       note('error', { reason: String(error && error.message).slice(0, 300) });
     }
     if (verdict) save(file, JSON.stringify({ ...verdict, at: Date.now() }));
   }
   if (verdict) {
-    answer(ev, verdict.allow, [HEAD, ...(hits.length ? [list(hits)] : []), `別の AI の判断: ${verdict.reason}`, `直し方: ${verdict.fix || '対象の持ち主を確かめる読み取りを先に行い、消す・止める対象を名指ししてください。'}`, TAIL].join('\n'));
+    answer(ev, verdict.allow, [HEAD, ...(hits.length ? [list(hits)] : []), `別の AI の判断${reused ? '（同じ材料での 5 分以内の判断。利用者の発言か対象の状態が変われば、聞き直す）' : ''}: ${verdict.reason}`, `直し方: ${verdict.fix || '対象の持ち主を確かめる読み取りを先に行い、消す・止める対象を名指ししてください。'}`, TAIL].join('\n'));
   } else if (!asked) {
-    answer(ev, false, [HEAD, list(hits), '別の AI の判断が時間内に得られなかったので、止めました。',
-      '直し方: 対象の持ち主を確かめる読み取りを先に行い、消す・止める対象を名指しして、もう一度流してください。続けて得られないときは、オーナーに確認してください。', TAIL].join('\n'));
+    answer(ev, false, [HEAD, list(hits), `別の AI の判断を得られなかったので、止めました（${failure}）。`,
+      '直し方: 対象の持ち主を確かめる読み取りを先に行い、消す・止める対象を名指しして、もう一度流してください。続けて得られないときは、この文面を示して、オーナーに確認してください（オーナーは、環境変数 AI_DEV_HELM_COMMAND_GUARD=off で、この検査を切れます）。', TAIL].join('\n'));
   }
-  return note(verdict ? (verdict.allow ? 'allow' : 'deny') : 'no answer', { reused, ...(verdict ? { model: verdict.model, reason: redact(verdict.reason) } : {}) });
+  return note(verdict ? (verdict.allow ? 'allow' : 'deny') : 'no answer', { reused, ...(verdict ? { model: verdict.model, reason: redact(verdict.reason) } : { reason: failure }) });
 }
 
 async function main() {
@@ -860,7 +1066,7 @@ async function main() {
   await guard(ev, started);
 }
 
-module.exports = { detect, readSession, mayBeAsked, words, splitCommands, dropHeredocs, REGENERABLE, STOP, BUDGET_MS };
+module.exports = { detect, readSession, mayBeAsked, redact, judgeProgram, words, splitCommands, dropHeredocs, REGENERABLE, STOP, BUDGET_MS };
 if (require.main === module) {
   main().catch(() => { /* 読めない入力や、この検査の不具合では止めない */ }).finally(() => { process.exitCode = 0; });
 }
