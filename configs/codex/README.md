@@ -11,7 +11,8 @@
 | Hook | `.codex/hooks/quality-gate.cjs` | Merge-gate hook (Node, cross-platform); always overwritten by init |
 | Hook | `.codex/hooks/review-budget.cjs` | Review-round budget (reserves a round before reviewers start) |
 | Hook | `.codex/hooks/context-handoff.cjs` | Saves the conversation record before `/compact` and `/clear` and puts its key points back (3.7.1; see `harness-hooks.md`) |
-| Hook registration | `.codex/hooks.json` | PreToolUse (quality-gate, review-budget), PostToolUse (review-budget), and PreCompact / SessionStart (`compact|clear`) / Stop (context-handoff), each appended at the end of its event's array |
+| Hook | `.codex/hooks/command-guard.cjs` | Looks at risky commands before they run and asks another AI (`codex exec`) about what cannot be undone (3.11.0; see `harness-hooks.md`) |
+| Hook registration | `.codex/hooks.json` | PreToolUse (quality-gate, review-budget, command-guard), PostToolUse (review-budget), and PreCompact / SessionStart (`compact|clear`) / Stop (context-handoff), each appended at the end of its event's array |
 | AGENTS.md | `AGENTS.md` (project root) | AI configuration file |
 
 ## Directory Structure After Setup
@@ -26,7 +27,8 @@ your-project/
 │   ├── hooks/
 │   │   ├── quality-gate.cjs    # Merge-gate hook body
 │   │   ├── review-budget.cjs   # Review-round budget
-│   │   └── context-handoff.cjs # Conversation record across /compact and /clear
+│   │   ├── context-handoff.cjs # Conversation record across /compact and /clear
+│   │   └── command-guard.cjs   # Risky commands, before they run
 │   └── hooks.json              # Hook registrations
 ├── skills/
 │   ├── superpowers/
