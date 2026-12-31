@@ -24,7 +24,7 @@ worktree の作成・管理にはチェックアウトを管理する環境の G
 - 書き込みをするエージェントやセッションは、1 つの worktree に 1 つだけ。HEAD や index を共有しない
 - 他の作業のファイルを stash・restore・clean しない
 - worktree でサーバーを起動する場合は、必ずメインチェックアウト直下のポートレジストリで割り当てられたポートのみを使う
-- 作業完了後は `git worktree remove` と `git worktree prune` で孤児状態を残さない
+- 作業完了後は `leftovers --clean --branch <枝>` で片付ける（Step 7）
 
 ---
 
@@ -229,7 +229,13 @@ worktree 内で E2E テスト、ブラウザ検証、開発サーバー起動が
 ## Step 7: 完了・クリーンアップ
 
 マージ / PR 作成 / 破棄の判断は `superpowers:finishing-a-development-branch` スキルに従う。
-PR がマージされた、または作業を破棄する判断をしたら、下の確認を済ませてから worktree とブランチを削除する。
+PR がマージされたら、起動したサーバーとコンテナを止め、本体で次を流す。作業ツリー・ブランチ・ポートの割当・一時フォルダを、統合済みで、使用中でなく、ほかに無いファイルも無いと確かめたものだけ消す（強制はしない）。残したものは理由と一緒に出る。「聞く」は最後の 1 通でユーザーに聞く（例外 X3）。
+
+```bash
+npx -y @crearize/ai-dev-helm@<version> leftovers --clean --branch "<branch-name>"
+```
+
+この道具が使えないとき、「聞く」にユーザーが消してよいと答えたとき、作業を破棄する判断をしたときは、下の確認を済ませてから手作業で削除する。
 
 削除直前に本体から `npx -y @crearize/ai-dev-helm@<version> integrate-check --before-remove --dir ".worktrees/<worktree-name>"` を実行する。対象の `skip-worktree`・`assume-unchanged` に隠れた変更を検査する。終了 0 かつ `integrate-check: OK` と下の確認が必須。判定不能や NG ならフラグと作業ツリー、枝を残す（X3）。
 
