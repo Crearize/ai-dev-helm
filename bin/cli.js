@@ -362,7 +362,7 @@ yargs(hideBin(process.argv))
   )
   .command(
     'leftovers',
-    'List what earlier work left behind: temporary directories of the harness, branches, worktrees under .worktrees/ and port allocations, each with its owner and whether it is integrated. --clean removes only what is certain to be finished, nothing by force; a worktree and its branch only with --branch (exit 0 done, 1 something could not be removed, 2 error)',
+    'List what earlier work left behind: temporary directories of the harness, branches, worktrees under .worktrees/, port allocations and what is in Docker, each with its owner and whether it is integrated. --clean removes only what is certain to be finished, nothing by force; a worktree and its branch only with --branch (exit 0 done, 1 something could not be removed, 2 error)',
     (yargs) => yargs
       .option('clean', { type: 'boolean', default: false, describe: 'Remove what the list calls removable. Without it nothing is changed' })
       .option('branch', { type: 'string', requiresArg: true, describe: 'The branch of the finished work: only what belongs to it, its worktree and branch included' })
@@ -377,6 +377,16 @@ yargs(hideBin(process.argv))
         console.error('Error: ' + error.message);
         process.exitCode = 2;
       }
+    }
+  )
+  .command(
+    'start-docker',
+    'Start Docker Desktop outside this session, so that it stays when the session ends, and wait until it answers. Only after the owner allowed it. Does nothing when Docker runs; never stops or restarts it (exit 0 Docker answers, 1 not)',
+    (yargs) => yargs,
+    () => {
+      const { lines, exitCode } = require('../lib/start-docker').startDocker();
+      console.log(lines.join('\n'));
+      process.exitCode = exitCode;
     }
   )
   .command(
@@ -580,7 +590,7 @@ yargs(hideBin(process.argv))
       }
     }
   )
-  .demandCommand(1, 'Please specify a command: init, upgrade, render, personal, lint, quality-context, harness-inventory, link-skills, integrate-check, leftovers, verify-design, hook-selftest, codex-trust, runtime-check, question-check, quality-report, or review-budget')
+  .demandCommand(1, 'Please specify a command: init, upgrade, render, personal, lint, quality-context, harness-inventory, link-skills, integrate-check, leftovers, start-docker, verify-design, hook-selftest, codex-trust, runtime-check, question-check, quality-report, or review-budget')
   .strict()
   .help()
   .version(require('../package.json').version)

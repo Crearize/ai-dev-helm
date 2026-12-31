@@ -28,7 +28,7 @@ description: 開発サーバー・E2E・ブラウザ検証時に使用。指定�
 
 worktree内で作業している場合は、`worktree-parallel` スキルで渡されたポートレジストリ（メインチェックアウト直下の `.worktrees/.ports.json`）で割り当てられたポートを「プロジェクト指定ポート」として扱う。
 
-テストや動作確認に使うサーバーは `documents/development/linux-testing.md` の「実行環境」に従い、Linux 上で起動する。製品に既存の Linux 向け起動・停止手順があれば使用し、以下の確認も行う。ポートとプロセスはサーバーを起動する Linux 環境内で確認する。
+テストや動作確認に使うサーバーは `documents/development/linux-testing.md` の「実行環境」に従い、Linux 上で起動する。製品に既存の Linux 向け起動・停止手順があれば使用し、以下の確認も行う。ポートとプロセスはサーバーを起動する Linux 環境内で確認する。Docker が止まっていても会話から直に起動せず、同じ文書の「Docker の起動」に従う。コンテナを作るときは「Docker の後片付け」の印を付ける。
 
 ## 再起動手順（必須）
 
