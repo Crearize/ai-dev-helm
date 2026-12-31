@@ -79,8 +79,9 @@ function dropHeredocs(source, ps) {
       let at = i + 1;
       while (wait.length && at <= s.length) {
         const end = s.indexOf('\n', at) < 0 ? s.length : s.indexOf('\n', at);
-        if (s.slice(at, end).trim() !== wait[0].end) wait[0].body.push(s.slice(at, end));
-        else {
+        const last = s.slice(at, end).trim() === wait[0].end;
+        if (!last) wait[0].body.push(s.slice(at, end));
+        if (last || end === s.length) { // 終わりの行が無ければ、最後までが本文
           const { run, body } = wait.shift();
           if (run) out += `\n(\n${dropHeredocs(body.join('\n'))}\n)`;
         }
@@ -100,7 +101,12 @@ function dropHeredocs(source, ps) {
       else if (s.startsWith('<<<', i)) taken = '<<<';
       else if (top !== '((' && s.startsWith('<<', i)) {
         const m = /^<<-?[ \t]*(?:\\|(["']))?([A-Za-z_][\w.-]*)\1?/.exec(s.slice(i, i + 200));
-        if (m) { wait.push({ end: m[2], body: [], run: /(?:^|[\n;&|(])\s*(?:sudo\s+)?(?:\/\S*\/)?(?:ba|z|da)?sh(?:\s+-\w+(?:\s+pipefail)?)*\s*$/.test(out.slice(-200)) }); taken = m[0]; }
+        if (m) {
+          wait.push({ end: m[2], body: [], run: /(?:^|[\n;&|(])\s*(?:sudo\s+)?(?:\/\S*\/)?(?:ba|z|da)?sh(?:\s+-\w+(?:\s+pipefail)?)*\s*$/.test(out.slice(-200)) });
+          out += "<<<''";
+          i += m[0].length - 1;
+          continue;
+        }
       }
     }
     out += taken;
@@ -314,7 +320,10 @@ function recoverable(p, cwd) {
 
 const literal = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // 実行されずに終わった呼び出しの結果（フックか利用者が断ったもの）。
-const NOT_RUN = /"(?:content|output|text)"\s*:\s*"(?:PreToolUse:\w+ hook error|The user doesn't want to (?:proceed|take)|[\w ]{0,40}blocked by PreToolUse hook)/;
+const NOT_RUN = /"(?:content|output|text)"\s*:\s*"(?:PreToolUse:\w+ hook error|The user doesn't want to (?:proceed|take)|Permission (?:to use|for) |[\w ]{0,40}blocked by PreToolUse hook)/;
+// 結果に名前が出たものを「作った」に数える呼び出し。一覧や、ほかの作業の報告は数えない。
+const MAKES = /mktemp|mkdtemp|mkdir|new-item|quality-context|\b(?:docker|podman)\b[^|;&]*\b(?:run|create|up)\b/i;
+const REPORTS = /"name"\s*:\s*"(?:Agent|Task|AskUserQuestion)"/; // 人やほかの AI の言葉が返るもの
 /** 会話の記録のうち、道具の呼び出しと、その結果だけを読む。読めなければ「作ったと確かめられない」になる。 */
 function readSession(ev) {
   let loaded = null;
@@ -334,20 +343,24 @@ function readSession(ev) {
         // 今まさに判断しているコマンドは、名前が出てきた記録に数えない。前に流した同じコマンドは数える。
         const now = calls.findLastIndex((line) => line.includes(ev.tool_use_id || current));
         const began = new Map();
+        const refused = new Set();
+        const calledOrDone = [];
         calls.forEach((line, i) => {
           try {
             const at = Date.parse(JSON.parse(line).timestamp);
-            for (const [, id] of line.matchAll(/"(?:id|call_id)"\s*:\s*"([^"]+)"/g)) began.set(id, at);
-            if (i !== now) loaded.calls.push({ at, line });
+            const ids = [...line.matchAll(/"(?:id|call_id)"\s*:\s*"([^"]+)"/g)].map((m) => m[1]);
+            if (MAKES.test(line) && !REPORTS.test(line)) ids.forEach((id) => began.set(id, at));
+            if (i !== now) calledOrDone.push({ at, line, ids });
           } catch { /* 書きかけの行 */ }
         });
         for (const line of lines) {
           const id = /"type"\s*:\s*"(?:tool_result|\w+_call_output)"/.test(line) && /"(?:tool_use_id|call_id)"\s*:\s*"([^"]+)"/.exec(line);
-          if (id && NOT_RUN.test(line)) loaded.calls = loaded.calls.filter((call) => !call.line.includes(`"${id[1]}"`));
+          if (id && NOT_RUN.test(line)) refused.add(id[1]);
           else try {
-            if (id && began.has(id[1])) loaded.calls.push({ at: began.get(id[1]), end: Date.parse(JSON.parse(line).timestamp), line });
+            if (id && began.has(id[1])) calledOrDone.push({ ids: [id[1]], at: began.get(id[1]), end: Date.parse(JSON.parse(line).timestamp), line: line.replace(/\\(?:\\|[nrt])/g, (m) => (m === '\\\\' ? m : ' ')) });
           } catch { /* 書きかけの行 */ }
         }
+        loaded.calls.push(...calledOrDone.filter((call) => !call.ids.some((id) => refused.has(id))));
       } catch { /* 読めない */ }
     }
     return loaded;
@@ -741,12 +754,12 @@ function detect(command, ev, { session, docker = runDocker }) {
     const [verb, ...args] = rest;
     const plain = args.filter((a) => !/^-/.test(a)).map(expand);
     const has = (re) => args.some((a) => re.test(a));
-    const changes = (paths = []) => {
-      const status = at && git(at, ['status', '--porcelain', ...(paths.length ? ['--untracked-files=no', '--', ...paths] : [])]);
+    const changes = (paths = [], more = []) => {
+      const status = at && git(at, ['-c', 'core.quotePath=false', 'status', '--porcelain', ...more, ...(paths.length ? ['--untracked-files=no', '--', ...paths] : [])]);
       if (typeof status !== 'string') return undefined;
       const lines = status.split('\n').filter(Boolean);
-      const times = lines.slice(0, 200).map((l) => lookAt(path.join(native(rootOf(at) || at), l.slice(3).replace(/^.* -> /, '').replace(/^"|"$/g, ''))).modified).filter(Boolean);
-      return { 場所: slash(at), 未コミットの変更: lines.length, 例: lines.slice(0, 10), 最後の変更: times.sort().pop() };
+      const times = lines.slice(0, 200).map((l) => lookAt(path.join(native(rootOf(at) || at), l.slice(3).replace(/^.* -> /, '').replace(/^"|"$/g, ''))).modified || '');
+      return { 場所: `${slash(at)}${known ? '' : '（会話の場所。コマンドの作業場所は分からない）'}`, 未コミットの変更: lines.length, 例: lines.slice(0, 10), 最後の変更: [...times].sort().pop(), 印: crypto.createHash('sha256').update(JSON.stringify([lines, times])).digest('hex').slice(0, 12) };
     };
     const ownBranch = (branch) => {
       if (!at || /[$`*]/.test(branch)) return false;
@@ -776,7 +789,7 @@ function detect(command, ev, { session, docker = runDocker }) {
     if ((verb === 'reset' && has(/^--hard$/)) || (verb === 'clean' && has(/^-\w*f|^--force$/) && !has(/^-\w*n|^--dry-run$/)) ||
       (verb === 'checkout' && (plain.includes('.') || has(/^(?:-f|--force)$/))) || (verb === 'switch' && has(/^(?:-f|--force|--discard-changes)$/)) ||
       (verb === 'restore' && plain.includes('.') && (!has(/^(?:-S|--staged)$/) || has(/^(?:-W|--worktree)$/)))) {
-      add('git の、戻せない変更の破棄', text, changes());
+      add('git の、戻せない変更の破棄', text, changes([], verb === 'clean' ? [has(/^-\w*x/i) ? '--ignored' : '--untracked-files=all'] : []));
     } else if ((fact = lost())) add('git の、戻せない変更の破棄', text, fact);
     else if (verb === 'stash' && /^(?:drop|clear)$/.test(plain[0] || '')) {
       const kept = ((at && git(at, ['stash', 'list', '--format=%h %ci %gs'])) || '').split('\n').filter(Boolean);
