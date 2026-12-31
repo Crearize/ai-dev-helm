@@ -377,13 +377,14 @@ function gateWordIn(text) {
 // matched wide - anywhere in the line, in an argument too - since a match only keeps the old reading.
 const GIT_ANYWHERE_RE = /git|(?<![A-Za-z])gh(?![A-Za-z])|\/pulls\/[^/\s]+\/merge/i;
 const TASK_RUNNER_RE = /(?<![A-Za-z])(?:npm|npx|pnpm|pnpx|yarn|node|nodejs|gradlew?|mvnw?|bunx?|deno|g?make|just|task|rake|composer|poetry|pipenv|uv|cargo|turbo|nx|mise|hub|glab|jj)(?![A-Za-z]|_modules)/i;
+// Every way a continued line may read: folded away, and folded to a blank, each with the escape characters and without.
+// A line that ends in a backslash (a path in PowerShell) or a backtick (the end of a command substitution in a POSIX
+// shell) goes on nowhere, and folding it away would glue the next line's first word to its last one.
+const readings = (text) => ['', ' '].map((gap) => text.replace(LINE_CONTINUATION_RE, gap)).flatMap((form) => [form, form.replace(ESCAPE_CHARS_RE, '')]);
+const LINE_END_RE = /(?<![\\`]\r?)\n/;
 function nothingToPush(text) {
-  const joined = text.replace(LINE_CONTINUATION_RE, '');
-  const plain = joined.replace(ESCAPE_CHARS_RE, '');
-  if (GIT_ANYWHERE_RE.test(text) || GIT_ANYWHERE_RE.test(plain)) return false;
-  // The lines as written too: one that ends in `\` (a path in PowerShell) or a backtick (the end of a command
-  // substitution in a POSIX shell) goes on nowhere, and folding it would glue the next line's runner to its last word.
-  return ![text, text.replace(ESCAPE_CHARS_RE, ''), joined, plain].some((form) => form.split('\n').some((line) => TASK_RUNNER_RE.test(line) && GATE_WORD_RE.test(line)));
+  if (readings(text).some((form) => GIT_ANYWHERE_RE.test(form))) return false;
+  return !text.split(LINE_END_RE).map(readings).some((forms) => forms.some((form) => TASK_RUNNER_RE.test(form)) && forms.some((form) => GATE_WORD_RE.test(form)));
 }
 // The second screen (H-13, H-19(c)): `git branch -f` and `git fetch` move the trunk without a gate word. A command
 // holding one of those words and a trunk name is parsed too; when it is not simple it is

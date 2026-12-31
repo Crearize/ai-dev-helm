@@ -13,7 +13,7 @@
 **git と関係のない語**（3.11.0）: ゲート語があっても、次の両方に当たれば通す（入れ子のシェルの中や、その場で実行する本文でも同じ。`items.push(…)`、`grep -rn push src`、`docker compose pull` など）。
 
 - `git` の文字（`github.com`・`.gitignore`・`digits` なども含む）、`gh` の語、GitHub の API のマージの形（`/pulls/<n>/merge`）が、コマンドのどこにも無い。
-- 名前で作業を流すコマンドの名前とゲート語が、同じ行に無い。対象は `npm` / `npx` / `pnpm` / `pnpx` / `yarn` / `node` / `nodejs` / `gradle` / `gradlew` / `mvn` / `mvnw` / `bun` / `bunx` / `deno` / `make` / `gmake` / `just` / `task` / `rake` / `composer` / `poetry` / `pipenv` / `uv` / `cargo` / `turbo` / `nx` / `mise` / `hub` / `glab` / `jj`。行のどこにあっても数える（引数や文字列の中の `task`・`make` も。`node_modules` は数えない）。行の継続は、つないだ形とつなぐ前の形の両方で見る。
+- 名前で作業を流すコマンドの名前とゲート語が、同じ行に無い。対象は `npm` / `npx` / `pnpm` / `pnpx` / `yarn` / `node` / `nodejs` / `gradle` / `gradlew` / `mvn` / `mvnw` / `bun` / `bunx` / `deno` / `make` / `gmake` / `just` / `task` / `rake` / `composer` / `poetry` / `pipenv` / `uv` / `cargo` / `turbo` / `nx` / `mise` / `hub` / `glab` / `jj`。行のどこにあっても数える（引数や文字列の中の `task`・`make` も。`node_modules` は数えない）。行の継続は、そのままつないだ形と、空白を挟んでつないだ形の両方で見る（パスの末尾の `\` やコマンド置換の閉じの後の行が、前の語に貼り付いて見えなくならないように）。
 
 導入先の `gate.denyCommands`、常時禁止の PowerShell、長さの上限を先に判定する。宣言かゲート設定が読めないとき（コミットしていない `.ai-dev-helm.json` があるときを含む）はこの項を使わず、下記の形だけで判定する。名前に語が入るだけのスクリプト（`./scripts/push.sh`）、上に無い道具（`docker push`・`helm push`・`gt merge` など）は通るので、導入先で断りたい形は `gate.denyCommands` に宣言する。
 
