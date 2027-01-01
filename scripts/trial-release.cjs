@@ -2,7 +2,8 @@
 'use strict';
 
 // Tries this release on copies of the products that will get it, before it is published (CONTRIBUTING.md). The products'
-// own folders are only read. Not in the published package. Their names are given on the command line, not kept here.
+// own folders are only read, and not fetched: fetch them first. Not in the published package. Their names are given on
+// the command line, not kept here. The copies have LF line ends, whatever the real work tree has.
 //
 //   node scripts/trial-release.cjs [--previous <unpacked package>] [--lint "<command>"] [--jobs 4] [--keep] <product>...
 //
@@ -17,6 +18,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+
+const { fetchPackage } = require('../lib/render');
+const { declaredHooks } = require('../lib/runtime-hooks');
 
 const ROOT = path.join(__dirname, '..');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -44,7 +48,9 @@ function parseArgs(argv) {
     else options.products.push(path.resolve(argv[i]));
   }
   options.jobs = Number(options.jobs);
-  if (!options.products.length || !(options.jobs > 0)) throw new Error('give the folder of at least one product (and --jobs above 0)');
+  if (!options.products.length || !(Number.isInteger(options.jobs) && options.jobs > 0)) throw new Error('give the folder of at least one product (and --jobs of 1 or more)');
+  const names = options.products.map((dir) => path.basename(dir).toLowerCase());
+  if (new Set(names).size < names.length) throw new Error('two products have the same folder name, which their copies would share: try them one by one');
   return options;
 }
 
@@ -69,6 +75,9 @@ function linesOf(packageRoot) {
 }
 const same = (line) => line.trim().replace(/,$/, '');
 
+/** What an upgrade writes in the manifest. The rest is the product's. */
+const WRITTEN = ['version', 'upgradedFrom', 'appliedAt', 'complete', 'layoutRead', 'files', 'pending', 'resolved'];
+
 /** The lines of `before` (a tree of the copy) that are in no file of the same name in `after`, and that no release has. */
 function lostLines(copy, before, after, known) {
   const lost = [];
@@ -76,31 +85,47 @@ function lostLines(copy, before, after, known) {
     if (file === '.ai-dev-helm.json') {
       // The record of the install is written anew; what the product declares in it stays.
       const [was, is] = [before, after].map((tree) => JSON.parse(git(copy, 'show', `${tree}:${file}`)));
-      for (const key of ['workflow', 'gate', 'reviewBudgetScript', 'optional', 'localSkills', 'projectName', 'tools', 'stacks']) {
-        if (was[key] !== undefined && JSON.stringify(was[key]) !== JSON.stringify(is[key])) lost.push(`${file}: ${key}`);
-      }
+      for (const key of Object.keys(was)) if (!WRITTEN.includes(key) && JSON.stringify(was[key]) !== JSON.stringify(is[key])) lost.push(`${file}: ${key}`);
       continue;
     }
     const gone = run('git', ['cat-file', '-e', `${after}:${file}`], copy).status !== 0;
-    const kept = new Set(gone ? [] : git(copy, 'show', `${after}:${file}`).split(/\r?\n/).map(same));
-    for (const line of git(copy, 'show', `${before}:${file}`).split(/\r?\n/).map(same)) if (/[\p{L}\p{N}]/u.test(line) && !kept.has(line) && !known(line)) lost.push(`${file}: ${line.slice(0, 120)}`);
+    const left = new Map(); // how many times each line is still there
+    for (const line of gone ? [] : git(copy, 'show', `${after}:${file}`).split(/\r?\n/).map(same)) left.set(line, (left.get(line) || 0) + 1);
+    for (const line of git(copy, 'show', `${before}:${file}`).split(/\r?\n/).map(same)) {
+      if (!/[\p{L}\p{N}]/u.test(line) || known(line)) continue;
+      if (left.get(line)) left.set(line, left.get(line) - 1); else lost.push(`${file}: ${line.slice(0, 120)}`);
+    }
   }
   return lost;
 }
 
-/** The harness's commands in the installed documents, a placeholder given as a name with a gate word in it. */
+/** The harness's commands in a document. A placeholder (<…>, {…}) is given as a name with a gate word in it, and the optional part ([…]) is given too. */
+function commandsOf(text) {
+  const code = [...text.matchAll(/```\w*\r?\n([\s\S]*?)```/g)].flatMap((m) => m[1].replace(/\\\r?\n\s*/g, ' ').split(/\r?\n/)).concat([...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]));
+  return code.map((line) => line.replace(/\s+#\s.*$/, '').trim())
+    .filter((line) => /^(?:cd \S+ && )?(?:npx (?:-\S+ )*(?:@crearize\/)?ai-dev-helm(?:@\S+)? [a-z]|node \S*(?:review-budget|owner-guard)\.cjs -?-?[a-z])/.test(line) && !/…|\.\.\. /.test(line))
+    // `*` is no simple form, whatever the command: with a gate word in that path, name the files one by one.
+    .map((line) => line.replace(/ai-dev-helm@<[^<>]*>/, `ai-dev-helm@${VERSION}`).replace(/<[^<>]*>(?=\/\*)/, 'x').replace(/<[^<>]*>|\{[^{}]*\}/g, 'feat/push-notice').replace(/[[\]]/g, '').replace(/\s*\|\s*\S+/g, ''));
+}
+
+/** Those of the documents an install has: the skills, documents/development/, and the two at the root. */
 function documentCommands(copy) {
-  const found = new Set();
-  const files = git(copy, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md').split('\0').filter((file) => /(?:^|\/)(?:skills|shared)\/|^(?:CLAUDE|AGENTS)\.md$/.test(file));
-  for (const file of files) {
-    const text = fs.existsSync(path.join(copy, file)) ? fs.readFileSync(path.join(copy, file), 'utf8') : '';
-    const code = [...text.matchAll(/```\w*\r?\n([\s\S]*?)```/g)].flatMap((m) => m[1].replace(/\\\r?\n\s*/g, ' ').split(/\r?\n/)).concat([...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]));
-    for (const line of code.map((one) => one.replace(/\s+#\s.*$/, '').trim())) {
-      if (!/^(?:npx (?:-\S+ )*(?:@crearize\/)?ai-dev-helm(?:@\S+)? [a-z]|node \.\S*(?:review-budget|owner-guard)\.cjs -?-?[a-z])/.test(line) || / install-deps\b|…|\.\.\. |\*/.test(line)) continue;
-      found.add(line.replace(/ai-dev-helm@<[^<>]*>/, `ai-dev-helm@${VERSION}`).replace(/<[^<>]*>|\{[^{}]*\}/g, 'feat/push-notice').replace(/[[\]]/g, '').replace(/\s*\|\s*\S+/g, ''));
-    }
-  }
-  return [...found];
+  const files = git(copy, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.md').split('\0')
+    .filter((file) => /(?:^|\/)skills\/|^documents\/development\/|^(?:CLAUDE|AGENTS)\.md$/.test(file) && fs.existsSync(path.join(copy, file)));
+  return [...new Set(files.flatMap((file) => commandsOf(fs.readFileSync(path.join(copy, file), 'utf8'))))];
+}
+
+/** The quality gate the product runs: the one it declares, or an installed copy. */
+function gateOf(copy) {
+  const { declared } = declaredHooks(JSON.parse(fs.readFileSync(path.join(copy, '.ai-dev-helm.json'), 'utf8')));
+  return [declared['quality-gate.cjs'], ...['.claude', '.codex', '.cursor'].map((dir) => `${dir}/hooks/quality-gate.cjs`)].filter(Boolean).map((file) => path.join(copy, file)).find((file) => fs.existsSync(file));
+}
+
+/** The commands the gate does not let through, or why it could not be asked. */
+function refusedBy(gate, commands) {
+  const source = 'const g=require(process.argv[1]);const c=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(JSON.stringify(c.filter((x)=>["posix","powershell"].some((s)=>g.classify(x,{},s).decision!=="allow"))))';
+  const probe = run(process.execPath, ['-e', source, gate], path.dirname(gate), { input: JSON.stringify(commands) });
+  try { return probe.status ? { error: tail(probe.text) } : { refused: JSON.parse(probe.stdout) }; } catch { return { error: `no answer: ${tail(probe.text)}` }; }
 }
 
 /** What `leftovers` keeps of finished work, by reason. */
@@ -126,17 +151,12 @@ function summary({ items }) {
   return `${own.filter(({ result }) => result === 'remove').length} would go; kept: ${kept.join(' / ') || 'none'}`;
 }
 
-function previousPackage(version, work) {
-  const at = path.join(work, `previous-${version}`);
-  if (fs.existsSync(path.join(at, 'package', 'package.json'))) return path.join(at, 'package');
-  fs.mkdirSync(at, { recursive: true });
-  const packed = run('npm', ['pack', `@crearize/ai-dev-helm@${version}`, '--silent'], at, { shell: process.platform === 'win32', env: { ...process.env, NODE_NO_WARNINGS: '1' } });
-  const file = fs.readdirSync(at).find((name) => name.endsWith('.tgz'));
-  if (packed.status || !file) throw new Error(`npm pack of ${version} failed: ${tail(packed.text)}`);
-  const unpacked = run('tar', ['-xf', file], at);
-  if (unpacked.status) throw new Error(`could not unpack ${file}: ${tail(unpacked.text)}`);
-  return path.join(at, 'package');
+/** The branch a product is tried on, and whether its clone says so. */
+function headOf(product) {
+  const named = run('git', ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], product).stdout.trim();
+  return { named: Boolean(named), head: named || 'refs/remotes/origin/main' };
 }
+const manifestAt = (dir, head) => JSON.parse(git(dir, 'show', `${head}:.ai-dev-helm.json`));
 
 function tryOne(product, { work, previous, lint }) {
   const lines = [];
@@ -144,11 +164,13 @@ function tryOne(product, { work, previous, lint }) {
   const cli = path.join(ROOT, 'bin', 'cli.js');
   const copy = path.join(work, path.basename(product));
   const source = git(product, 'rev-parse', '--path-format=absolute', '--git-common-dir').trim();
-  const head = run('git', ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], product).stdout.trim() || 'refs/remotes/origin/main';
+  const { named, head } = headOf(product);
   git(work, 'clone', '-q', '--no-checkout', '--no-local', '--config', 'core.autocrlf=false', '--config', 'core.longpaths=true', slash(source), copy);
   git(copy, 'fetch', '-q', slash(source), '+refs/remotes/origin/*:refs/remotes/origin/*');
+  git(copy, 'config', 'remote.origin.pushurl', 'a-trial-copy-sends-nothing'); // a copy that is kept still names the real folder
   git(copy, 'symbolic-ref', 'refs/remotes/origin/HEAD', head);
   git(copy, 'checkout', '-q', '--no-track', '-B', 'trial/upgrade', head);
+  say(null, `a copy of ${head.replace('refs/remotes/', '')}${named ? '' : ' (origin/HEAD is not set)'}`, git(copy, 'log', '-1', '--format=%h of %cs').trim());
   const start = git(copy, 'rev-parse', 'HEAD^{tree}').trim();
   const snapshot = () => {
     // The time of the run is the one thing that differs between two that end the same.
@@ -161,10 +183,11 @@ function tryOne(product, { work, previous, lint }) {
     git(copy, 'reset', '-q', '--hard', head);
     git(copy, 'clean', '-fdxq');
   };
-  const installed = JSON.parse(git(copy, 'show', `${head}:.ai-dev-helm.json`)).version;
+  const manifest = manifestAt(copy, head);
+  const installed = manifest.version;
   // `upgrade` leaves a product that has this version as it is, so everything after it would be about the old files.
   if (installed === VERSION) throw new Error(`${path.basename(product)} already has ${VERSION}: give the release its version in package.json first`);
-  const base = previous || previousPackage(installed, work);
+  const base = previous || fetchPackage(installed);
   const helm = (...args) => run(process.execPath, [cli, ...args, '--dir', copy], copy);
   const upgrade = () => helm('upgrade', '--base-dir', base);
 
@@ -180,12 +203,11 @@ function tryOne(product, { work, previous, lint }) {
   const twice = snapshot();
   say(again.status === 0 && twice === done, 'a second upgrade changes nothing', twice === done ? '' : git(copy, 'diff', '--stat', done, twice).trim().split('\n').slice(-6).join('\n      '));
   // 4, on the upgraded copy
-  const gate = ['.claude/hooks', '.codex/hooks'].map((dir) => path.join(copy, dir, 'quality-gate.cjs')).find((file) => fs.existsSync(file));
+  const gate = gateOf(copy);
   if (gate) {
     const commands = documentCommands(copy);
-    const probe = run(process.execPath, ['-e', 'const g=require(process.argv[1]);const c=JSON.parse(require("fs").readFileSync(0,"utf8"));console.log(JSON.stringify(c.filter((x)=>["posix","powershell"].some((s)=>g.classify(x,{},s).decision!=="allow"))))', gate], copy, { input: JSON.stringify(commands) });
-    const refused = probe.status ? null : JSON.parse(probe.stdout);
-    say(refused && !refused.length, `${commands.length} commands of the documents go through the gate`, refused ? refused.slice(0, 5).join('\n      ') : tail(probe.text));
+    const { refused, error } = refusedBy(gate, commands);
+    say(!error && !refused.length, `${commands.length} commands of the documents go through the gate`, error || refused.slice(0, 5).join('\n      '));
   } else say(null, 'no quality gate in this product');
   // 6
   if (lint) {
@@ -194,7 +216,10 @@ function tryOne(product, { work, previous, lint }) {
   }
   // 3
   const known = [linesOf(base), linesOf(ROOT)];
-  const lost = lostLines(copy, start, done, (line) => known.some((has) => has(line)));
+  // The documents name a declared budget script where the package names its own.
+  const own = declaredHooks(manifest).declared['review-budget.cjs'];
+  const asReleased = (line) => (own ? ['.claude', '.codex', '.cursor'].map((dir) => line.replaceAll(own, `${dir}/hooks/review-budget.cjs`)) : []);
+  const lost = lostLines(copy, start, done, (line) => known.some((has) => has(line) || asReleased(line).some(has)));
   say(!lost.length, 'no line of the product is lost', lost.slice(0, 12).join('\n      '));
   // 2: a file that cannot be written stops the upgrade where it stands
   const written = git(copy, 'diff', '--name-only', '-z', '--no-renames', '--diff-filter=M', start, done).split('\0').filter(Boolean);
@@ -203,11 +228,11 @@ function tryOne(product, { work, previous, lint }) {
     const file = written[Math.floor(written.length * part)];
     if (!file) { say(null, 'nothing to stop at'); break; }
     const at = path.join(copy, file);
-    const held = process.platform === 'win32' ? at : path.dirname(at);
-    const mode = fs.statSync(held).mode;
-    fs.chmodSync(held, process.platform === 'win32' ? 0o444 : 0o555);
+    const { mode } = fs.statSync(at);
+    fs.chmodSync(at, 0o444);
     const stopped = upgrade();
-    fs.chmodSync(held, mode);
+    fs.chmodSync(at, mode);
+    if (stopped.status === 0) { say(false, `the upgrade was to stop at ${file}, and did not (root may write anything: run this as another user)`); continue; }
     const finished = upgrade();
     const result = snapshot();
     say(finished.status === 0 && result === done, `stopped at ${file} (exit ${stopped.status}), then run again: the same end`, finished.status ? tail(finished.text, 8) : result === done ? '' : git(copy, 'diff', '--stat', done, result).trim().split('\n').slice(-6).join('\n      '));
@@ -230,10 +255,19 @@ async function main() {
     process.exitCode = lines.some((line) => /^ {2}NG /.test(line)) ? 1 : 0;
     return;
   }
+  const versions = new Set(options.products.map((dir) => manifestAt(dir, headOf(dir).head).version));
   const work = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'helm-trial-'));
+  try { await tryAll(options, versions, work); } finally {
+    if (options.keep) console.log(`The copies are in ${work}`);
+    else fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+
+async function tryAll(options, versions, work) {
+  process.env.AI_DEV_HELM_CACHE_DIR = path.join(work, 'cache'); // what the upgrades render goes with the copies
+  fs.mkdirSync(process.env.AI_DEV_HELM_CACHE_DIR, { mode: 0o700 });
   // One package of the previous release serves all: it is fetched before they start together.
-  const versions = new Set(options.products.map((dir) => JSON.parse(fs.readFileSync(path.join(dir, '.ai-dev-helm.json'), 'utf8')).version));
-  if (!options.previous) for (const version of versions) if (version !== VERSION) previousPackage(version, work);
+  if (!options.previous) for (const version of versions) if (version !== VERSION) fetchPackage(version);
   const queue = [...options.products];
   let failed = 0;
   const worker = async () => {
@@ -246,16 +280,14 @@ async function main() {
         for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { out += data; });
         child.on('close', (status) => resolve({ code: status, text: out }));
       });
-      if (code) failed += 1;
-      console.log(`${code ? 'NG' : 'ok'} ${path.basename(product)} (${Math.round((Date.now() - started) / 1000)} s)\n${text.trimEnd()}`);
+      if (code !== 0) failed += 1; // null: it was killed
+      console.log(`${code !== 0 ? 'NG' : 'ok'} ${path.basename(product)} (${Math.round((Date.now() - started) / 1000)} s)\n${text.trimEnd()}`);
     }
   };
   await Promise.all(Array.from({ length: Math.min(options.jobs, queue.length) }, worker));
   console.log(`\n${options.products.length - failed} of ${options.products.length} ok`);
-  if (options.keep) console.log(`The copies are in ${work}`);
-  else fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   process.exitCode = failed ? 1 : 0;
 }
 
 if (require.main === module) main().catch((error) => { console.error(error.message); process.exitCode = 2; });
-module.exports = { VERSION, summary, linesOf, lostLines, documentCommands, parseArgs };
+module.exports = { VERSION, summary, linesOf, lostLines, commandsOf, documentCommands, gateOf, refusedBy, parseArgs };
