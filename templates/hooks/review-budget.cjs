@@ -30,7 +30,8 @@ const RETAKE_LIMIT = 1;
 // verification roster. Only quality and production have a different first-round roster; the document phases take one
 // document-reviewer in every round, and mutation is never extended.
 const FULL_ROUND_PHASES = ['quality', 'production'];
-const COMMIT = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+// A RegExp also passes [id], which no comparison by === ever finds again.
+const isCommit = (value) => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 // 3.7.0 (from an adopter's local review patch 1): parallel PreToolUse / PostToolUse calls share the lock, so a caller
 // waits up to 2 s for its owner instead of failing at once. Only EEXIST is waited on; a lock is never deleted.
 const LOCK_WAIT_MS = 2000;
@@ -143,7 +144,7 @@ function validExtensions(list) {
 // The shape of the recheck records (3.11.1); validState checks where each `after` lies.
 function validRechecks(list) {
   return Array.isArray(list) && list.every((x, n) => x && typeof x === 'object' && FULL_ROUND_PHASES.includes(x.phase) &&
-    COMMIT.test(x.of) && Number.isInteger(x.after) && x.after >= 1 && typeof x.at === 'string' &&
+    isCommit(x.of) && Number.isInteger(x.after) && x.after >= 1 && typeof x.at === 'string' &&
     list.findIndex((y) => y.phase === x.phase && y.of === x.of) === n);
 }
 
@@ -453,7 +454,7 @@ function extendLimit({ cwd = process.cwd(), phase, rounds, reason, full = false 
 function readFlag(cwd) {
   try {
     const flag = JSON.parse(fs.readFileSync(path.join(git(cwd, 'rev-parse', '--show-toplevel'), '.quality-check-passed'), 'utf8').replace(/^\uFEFF/, ''));
-    return typeof flag?.branch === 'string' && COMMIT.test(flag.commit) ? flag : undefined;
+    return typeof flag?.branch === 'string' && isCommit(flag.commit) ? flag : undefined;
   } catch { return undefined; }
 }
 
