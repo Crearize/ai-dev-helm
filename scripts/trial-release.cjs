@@ -19,6 +19,7 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const ROOT = path.join(__dirname, '..');
+const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 const slash = (p) => p.replace(/\\/g, '/');
 const run = (command, args, cwd, options = {}) => {
   const result = spawnSync(command, args, { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 256 * 1024 * 1024, timeout: 15 * 60 * 1000, ...options });
@@ -96,7 +97,7 @@ function documentCommands(copy) {
     const code = [...text.matchAll(/```\w*\r?\n([\s\S]*?)```/g)].flatMap((m) => m[1].replace(/\\\r?\n\s*/g, ' ').split(/\r?\n/)).concat([...text.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]));
     for (const line of code.map((one) => one.replace(/\s+#\s.*$/, '').trim())) {
       if (!/^(?:npx (?:-\S+ )*(?:@crearize\/)?ai-dev-helm(?:@\S+)? [a-z]|node \.\S*(?:review-budget|owner-guard)\.cjs -?-?[a-z])/.test(line) || / install-deps\b|…|\.\.\. |\*/.test(line)) continue;
-      found.add(line.replace(/ai-dev-helm@<[^<>]*>/, 'ai-dev-helm@3.11.1').replace(/<[^<>]*>|\{[^{}]*\}/g, 'feat/push-notice').replace(/[[\]]/g, '').replace(/\s*\|\s*\S+/g, ''));
+      found.add(line.replace(/ai-dev-helm@<[^<>]*>/, `ai-dev-helm@${VERSION}`).replace(/<[^<>]*>|\{[^{}]*\}/g, 'feat/push-notice').replace(/[[\]]/g, '').replace(/\s*\|\s*\S+/g, ''));
     }
   }
   return [...found];
@@ -156,6 +157,8 @@ function tryOne(product, { work, previous, lint }) {
     git(copy, 'clean', '-fdxq');
   };
   const installed = JSON.parse(git(copy, 'show', `${head}:.ai-dev-helm.json`)).version;
+  // `upgrade` leaves a product that has this version as it is, so everything after it would be about the old files.
+  if (installed === VERSION) throw new Error(`${path.basename(product)} already has ${VERSION}: give the release its version in package.json first`);
   const base = previous || previousPackage(installed, work);
   const helm = (...args) => run(process.execPath, [cli, ...args, '--dir', copy], copy);
   const upgrade = () => helm('upgrade', '--base-dir', base);
@@ -225,7 +228,7 @@ async function main() {
   const work = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'helm-trial-'));
   // One package of the previous release serves all: it is fetched before they start together.
   const versions = new Set(options.products.map((dir) => JSON.parse(fs.readFileSync(path.join(dir, '.ai-dev-helm.json'), 'utf8')).version));
-  if (!options.previous) for (const version of versions) previousPackage(version, work);
+  if (!options.previous) for (const version of versions) if (version !== VERSION) previousPackage(version, work);
   const queue = [...options.products];
   let failed = 0;
   const worker = async () => {
@@ -250,4 +253,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((error) => { console.error(error.message); process.exitCode = 2; });
-module.exports = { linesOf, lostLines, documentCommands, parseArgs };
+module.exports = { VERSION, linesOf, lostLines, documentCommands, parseArgs };
