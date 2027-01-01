@@ -151,7 +151,7 @@ JSON を導入先の外へ保存します。診断はファイルを読み、raw
 3. `.codex/hooks.json` が変わらなければ、フックの信頼のやり直しは要らない。変わったかは更新の差分で見る。
 4. `.claude` と `.codex` の両方に hook がある製品は、両方を同じ版にする。
 5. 更新の前に切った枝は、基準を取り込んで hook を新しくしてから、2 回目の品質チェックを始める。
-6. `recheck` の出力が JSON でも `Not recorded:` でもないとき、または `Invalid review budget state` と出たときは、まず本体のフォルダと作業ツリーの hook の版を比べ、新しい方にそろえる（前の版の review-budget は、`recheck` を使った枝の台帳を読めない）。
+6. `recheck` の出力に `"fullRound"` も `Not recorded:` も無いとき（前の版の hook は、終了コード 0 のまま `"permissionDecision":"deny"` を含む JSON を出す）、または `Invalid review budget state` と出たときは、**フラグを消さずに**、まず本体のフォルダと作業ツリーの hook の版を比べ、新しい方にそろえる（前の版の review-budget は、`recheck` を使った枝の台帳を読めない）。
 7. オーナーが前の版に戻すと決めたときだけ、`recheck` を使った枝の名前を変える（台帳が新しくなる。ほかの枝には影響しない）。レビューの上限を避けるためには使わない。
 
 ## 3.11.0 の更新
