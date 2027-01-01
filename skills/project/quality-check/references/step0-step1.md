@@ -6,7 +6,7 @@
 
 ## Step 0: レポート初期化 + ドキュメント更新の確認（feature-documentation）
 
-まず既存の `.quality-check-passed` および `.quality-check-report.json` が残っていれば削除する（前回の許可証・レポートを持ち越さない）。以降 Step 0〜6 の各ステップの記録は、ここで新規作成される同一ファイルへの追記マージである。
+既存の `.quality-check-passed` があれば、**消す前に、前回の通過を予約の台帳へ記録する（MUST）**: 未コミットの変更があれば先にコミットし、`node .claude/hooks/review-budget.cjs recheck --phase quality`（Codex のみなら `.codex`。制作物もやり直すなら `--phase production` も）を流し、[step4-resume.md](step4-resume.md)「同じ枝での 2 回目の品質チェック」を読む。次に、`.quality-check-passed` と `.quality-check-report.json` を削除する（前回の許可証・レポートを持ち越さない）。以降 Step 0〜6 の各ステップの記録は、ここで新規作成される同一ファイルへの追記マージである。
 
 `quality-check` 本体に入る前に、機能ドキュメントが最新の変更を反映しているかを必ず確認する。
 

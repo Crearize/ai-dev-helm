@@ -30,6 +30,8 @@ const RETAKE_LIMIT = 1;
 // verification roster. Only quality and production have a different first-round roster; the document phases take one
 // document-reviewer in every round, and mutation is never extended.
 const FULL_ROUND_PHASES = ['quality', 'production'];
+// A RegExp also passes [id], which no comparison by === ever finds again.
+const isCommit = (value) => typeof value === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
 // 3.7.0 (from an adopter's local review patch 1): parallel PreToolUse / PostToolUse calls share the lock, so a caller
 // waits up to 2 s for its owner instead of failing at once. Only EEXIST is waited on; a lock is never deleted.
 const LOCK_WAIT_MS = 2000;
@@ -139,8 +141,18 @@ function validExtensions(list) {
     (x.fullRound === undefined || (FULL_ROUND_PHASES.includes(x.phase) && Number.isInteger(x.fullRound) && x.fullRound >= 2)));
 }
 
-// Round 1, and the first round an extend --full added (3.7.2), take the first-round roster.
-const isFullRound = (extensions, phase, number) => number === 1 || extensions.some((x) => x.phase === phase && x.fullRound === number);
+// The shape of the recheck records (3.11.1); validState checks where each `after` lies.
+function validRechecks(list) {
+  return Array.isArray(list) && list.every((x, n) => x && typeof x === 'object' && FULL_ROUND_PHASES.includes(x.phase) &&
+    isCommit(x.of) && Number.isInteger(x.after) && x.after >= 1 && typeof x.at === 'string' &&
+    list.findIndex((y) => y.phase === x.phase && y.of === x.of) === n);
+}
+
+// Round 1, the first round an extend --full added (3.7.2), and the round after a recheck record (3.11.1) take the
+// first-round roster. Reserving that round moves the number on, so one record gives one full round.
+const isFullRound = (state, phase, number) => number === 1 ||
+  (state.extensions || []).some((x) => x.phase === phase && x.fullRound === number) ||
+  (state.rechecks || []).some((x) => x.phase === phase && x.after + 1 === number);
 
 const validReason = (text) => typeof text === 'string' && text.trim().length >= 10 && text.length <= 500;
 
@@ -165,6 +177,7 @@ function validState(state, branch) {
   if (!state || state.version !== 1 || state.branch !== branch || !state.phases || !state.agents || !state.receipts) return false;
   if ([state.phases, state.agents, state.receipts].some((x) => typeof x !== 'object' || Array.isArray(x))) return false;
   if (state.extensions !== undefined && !validExtensions(state.extensions)) return false;
+  if (state.rechecks !== undefined && !validRechecks(state.rechecks)) return false;
   const extensions = state.extensions || [];
   for (const [phase, group] of Object.entries(state.phases)) {
     if (!PHASES.includes(phase) || !group || !Number.isInteger(group.limit) || group.limit < 1 || group.limit > maxLimit(phase) ||
@@ -176,10 +189,15 @@ function validState(state, branch) {
     for (const [index, round] of group.rounds.entries()) {
       if (!round || !/^[a-f0-9]{32}$/.test(round.token) || !Array.isArray(round.roles) ||
           !round.used || typeof round.used !== 'object' || Array.isArray(round.used)) return false;
-      try { validateRoles(phase, round.roles, index + 1, isFullRound(extensions, phase, index + 1)); } catch { return false; }
+      try { validateRoles(phase, round.roles, index + 1, isFullRound(state, phase, index + 1)); } catch { return false; }
       if (Object.keys(round.used).some((role) => !round.roles.includes(role))) return false;
       if (round.retakes !== undefined && !validRetakes(round)) return false;
     }
+  }
+  // A recheck is recorded after a reserved round and below the limit, so the round it opens lies within the ceiling.
+  for (const { phase, after } of state.rechecks || []) {
+    const group = state.phases[phase];
+    if (!group || after > group.rounds.length || after >= ceiling(group, extensions, phase)) return false;
   }
   // Only exact aliases confirmed by Post may be used to locate a different worktree.
   // Earlier versions only recorded agents, so those names remain local.
@@ -259,7 +277,7 @@ function transact(cwd, mutate, fn, selected) {
     const state = readState(loc);
     if (loc.target && !confirmedTarget(state, loc.target)) throw new Error('Review target changed');
     const result = fn(state, loc);
-    if (mutate) {
+    if (mutate && result?.recorded !== false) { // a recheck with nothing to record leaves the file as it is
       prune(state.receipts);
       prune(state.agents);
       for (const key of Object.keys(state.reviewTargets || {})) {
@@ -288,17 +306,19 @@ function transact(cwd, mutate, fn, selected) {
   }
 }
 
-// `full`: round 1, or the full round an owner-approved extend --full added (3.7.2) - quality and production only.
+// `full`: isFullRound's answer - quality and production only.
 function validateRoles(phase, roles, round, full = round === 1) {
   if (!Array.isArray(roles) || !roles.length || new Set(roles).size !== roles.length) throw new Error('A unique review role roster is required');
-  const again = ' (a full round again only after the owner approves it: extend --full)';
+  const again = ' (a full round again: after the owner approves it, extend --full; for another quality-check after one that passed, ' +
+    `recheck --phase ${phase} before its flag is removed. If that flag is already gone, reserve verification-reviewer,falsification-qa ` +
+    'and have both review the whole change)';
   if (phase === 'mutation') {
     if (roles.length !== 1 || roles[0] !== 'falsification-qa') throw new Error('Mutation review role must be falsification-qa');
   } else if (phase === 'production') {
     // Same shape as quality, without specialist seats.
     const required = full ? 'integrated-reviewer' : 'verification-reviewer';
     if (!roles.includes(required) || roles.some((r) => ![required, 'falsification-qa'].includes(r))) {
-      throw new Error('Production review roles must be integrated-reviewer (first round, or the full round of an extend --full) or ' +
+      throw new Error('Production review roles must be integrated-reviewer (first round, or the full round of an extend --full or a recheck) or ' +
         `verification-reviewer (later rounds), plus optional falsification-qa${full ? '' : again}`);
     }
   } else if (phase !== 'quality') {
@@ -349,7 +369,7 @@ function beginRound({ cwd = process.cwd(), phase, roles, limit }) {
     const allowed = ceiling({ limit: effectiveLimit }, extensions, phase);
     if (group.rounds.length >= allowed) throw new Error(limitReached(phase, `Review limit reached (${group.rounds.length}/${allowed})`));
     const number = group.rounds.length + 1;
-    const full = isFullRound(extensions, phase, number);
+    const full = isFullRound(state, phase, number);
     validateRoles(phase, roles, number, full);
     group.limit = effectiveLimit;
     const round = { token: crypto.randomBytes(16).toString('hex'), roles, used: {}, reservedAt: new Date().toISOString() };
@@ -381,9 +401,9 @@ function retakeRound({ cwd = process.cwd(), phase, round: number, roles, reason 
       // Below the limit the next round is the way (begin; it reviews the lost scope); at the limit, the limit's rule.
       const extensions = state.extensions || [];
       if (number < ceiling(group, extensions, phase)) {
-        // After a full round (round 1, or an extend --full's), the next round takes only verification-reviewer
-        // (+ falsification-qa) in quality and production - unless that next round is itself a full round.
-        const seats = FULL_ROUND_PHASES.includes(phase) && isFullRound(extensions, phase, number) && !isFullRound(extensions, phase, number + 1)
+        // After a full round, the next round takes only verification-reviewer (+ falsification-qa) in quality and
+        // production - unless that next round is itself a full round.
+        const seats = FULL_ROUND_PHASES.includes(phase) && isFullRound(state, phase, number) && !isFullRound(state, phase, number + 1)
           ? " - its roster is verification-reviewer and optional falsification-qa: have them review the whole change from the lost seats' viewpoints"
           : '';
         throw new Error(`${lost}; reserve the next round with begin (it is within the limit) and give it the scope whose results were lost${seats}`);
@@ -423,11 +443,47 @@ function extendLimit({ cwd = process.cwd(), phase, rounds, reason, full = false 
     if (!group) throw new Error(`No ${phase} review is recorded on this branch; extend only after its limit is reached`);
     state.extensions = state.extensions || [];
     const before = ceiling(group, state.extensions, phase);
-    if (group.rounds.length < before) throw new Error(`The ${phase} limit is not reached yet (${group.rounds.length}/${before}); extend only after reaching it and getting the owner's approval`);
+    if (group.rounds.length < before) throw new Error(`The ${phase} limit is not reached yet (${group.rounds.length}/${before}); extend only after reaching it and getting the owner's approval${full ? '. For another quality-check after one that passed, use recheck' : ''}`);
     const record = { phase, rounds, reason: text, at: new Date().toISOString() };
     if (full) record.fullRound = before + 1;
     state.extensions.push(record);
     return { phase, used: group.rounds.length, limit: before + rounds, ...(full ? { fullRound: before + 1 } : {}), statePath: loc.file };
+  });
+}
+
+function readFlag(cwd) {
+  try {
+    const flag = JSON.parse(fs.readFileSync(path.join(git(cwd, 'rev-parse', '--show-toplevel'), '.quality-check-passed'), 'utf8').replace(/^\uFEFF/, ''));
+    return typeof flag?.branch === 'string' && isCommit(flag.commit) ? flag : undefined;
+  } catch { return undefined; }
+}
+
+// 3.11.1 (#279): another quality-check on a branch where one already passed needs the full roster again. Its Step 0
+// removes the flag that proves the pass, so the pass is recorded here first. The rounds are not counted afresh: the
+// limit stays. Step 0 runs this every time, so "nothing to record" is an answer with its reason, not an error.
+function recheckRound({ cwd = process.cwd(), phase }) {
+  if (!FULL_ROUND_PHASES.includes(phase)) throw new Error('recheck is only for the quality and production reviews');
+  const skip = (reason) => ({ recorded: false, reason });
+  let loc;
+  try { loc = location(cwd); } catch (error) {
+    if (error.status === 1) return skip('HEAD is detached'); // symbolic-ref --quiet; not a repository is 128
+    throw error;
+  }
+  const none = `no ${phase} round is reserved on this branch, so the first one takes the full roster anyway`;
+  if (!fs.existsSync(loc.file)) return skip(none);
+  return transact(cwd, true, (state) => {
+    const group = state.phases[phase];
+    if (!group?.rounds.length) return skip(none);
+    const flag = readFlag(cwd);
+    if (!flag) return skip('this checkout has no readable .quality-check-passed with its branch and full commit');
+    if (`refs/heads/${flag.branch}` !== state.branch) return skip(`the flag is for another branch (${flag.branch})`);
+    if (flag.commit === git(cwd, 'rev-parse', 'HEAD')) return skip('nothing was committed since the flag');
+    if ((state.rechecks || []).some((x) => x.phase === phase && x.of === flag.commit)) return skip('this flag is already recorded');
+    const after = group.rounds.length;
+    const limit = ceiling(group, state.extensions || [], phase);
+    if (after >= limit) return skip(`the review limit is reached (${after}/${limit}); another round needs the owner's approval (extend)`);
+    state.rechecks = [...(state.rechecks || []), { phase, of: flag.commit, after, at: new Date().toISOString() }];
+    return { phase, of: flag.commit, used: after, limit, fullRound: after + 1, statePath: loc.file };
   });
 }
 
@@ -638,9 +694,9 @@ function deny(reason) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }) + '\n');
 }
 
-const USAGE = 'Usage: review-budget.cjs begin --phase quality --roles integrated-reviewer [--limit 1] | extend --phase quality --rounds 1 [--full] --reason "<owner approval>" | retake --phase quality --round 1 [--roles falsification-qa] --reason "<what was lost>" | status';
+const USAGE = 'Usage: review-budget.cjs begin --phase quality --roles integrated-reviewer [--limit 1] | extend --phase quality --rounds 1 [--full] --reason "<owner approval>" | retake --phase quality --round 1 [--roles falsification-qa] --reason "<what was lost>" | recheck --phase quality | status';
 
-// Runs begin / status / extend / retake from command-line words; returns the JSON result. Shared with the package CLI.
+// Runs begin / status / extend / retake / recheck from command-line words; returns the JSON result. Shared with the package CLI.
 function runCommand(argv, cwd = process.cwd()) {
   const [action, ...args] = argv;
   const values = {};
@@ -657,13 +713,16 @@ function runCommand(argv, cwd = process.cwd()) {
   if (action === 'extend') return extendLimit({ cwd, phase: values.phase, rounds: number(values.rounds), reason: values.reason, full });
   if (action === 'begin') return beginRound({ cwd, phase: values.phase, roles: values.roles?.split(','), limit: number(values.limit) });
   if (action === 'retake') return retakeRound({ cwd, phase: values.phase, round: number(values.round), roles: values.roles?.split(','), reason: values.reason });
+  if (action === 'recheck') return recheckRound({ cwd, phase: values.phase });
   throw new Error(USAGE);
 }
 
 function main() {
-  if (['begin', 'status', 'extend', 'retake'].includes(process.argv[2])) {
-    try { process.stdout.write(JSON.stringify(runCommand(process.argv.slice(2)), null, 2) + '\n'); }
-    catch (error) { process.stderr.write(error.message + '\n'); process.exitCode = 1; }
+  if (['begin', 'status', 'extend', 'retake', 'recheck'].includes(process.argv[2])) {
+    try {
+      const result = runCommand(process.argv.slice(2));
+      process.stdout.write((result.recorded === false ? `Not recorded: ${result.reason}` : JSON.stringify(result, null, 2)) + '\n');
+    } catch (error) { process.stderr.write(error.message + '\n'); process.exitCode = 1; }
     return;
   }
   const chunks = [];
@@ -701,6 +760,6 @@ function main() {
   });
 }
 
-module.exports = { beginRound, extendLimit, retakeRound, runCommand, checkReview, recordAgent, status, main,
+module.exports = { beginRound, extendLimit, retakeRound, recheckRound, runCommand, checkReview, recordAgent, status, main,
   CODEX_REVIEW_TOOLS, CLAUDE_REVIEW_TOOLS, reviewSignals, tickets };
 if (require.main === module) main();
