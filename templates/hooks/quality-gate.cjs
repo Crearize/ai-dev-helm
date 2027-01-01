@@ -37,7 +37,8 @@
 //      whole word, looked for in the raw text and again with `"` `'` `\`
 //      backtick `^` `$` removed and line continuations folded (`gateWordIn`) -
 //      is allowed at once. No git runs, nothing is parsed. So is one whose gate
-//      words are all inside a literal message value (`maskMessages`). The
+//      words are all inside a literal message value (`maskMessages`), or are
+//      the `merge` of `git merge-base` / `git merge-tree` (`hideReads`). The
 //      exception is a trunk rewrite (`trunkWriteIn`: `branch`
 //      or `fetch` with `main` / `master` in the text): it is parsed too, and
 //      allowed when it is not simple. A command that has the words but neither
@@ -358,6 +359,10 @@ const IS_WIN = process.platform === 'win32';
 // A whole word, bounded by anything but a letter: `git-push`, `--rebase` and
 // `merge-base` count (over-detection costs a parse), `pushd` and `merged` do
 // not. `pr` is not a gate word: every gated gh call also says `merge`.
+// 3.11.1 (#279): the `merge` of `git merge-base` / `git merge-tree` - reads,
+// written right after git and its `-C <path>` / `--no-pager` - does not count
+// (hideReads), unless the command may also rewrite the trunk (trunkWriteIn:
+// `git branch -f main $(git merge-base ...)`).
 const GATE_WORD_RE = /(?<![A-Za-z])(?:merge|pull|push|rebase)(?![A-Za-z])/i;
 // A line continuation (`\` in a POSIX shell, a backtick in PowerShell) is
 // folded away before a word is read, so it is folded before the escape
@@ -366,10 +371,10 @@ const GATE_WORD_RE = /(?<![A-Za-z])(?:merge|pull|push|rebase)(?![A-Za-z])/i;
 // goes too: `pu$''sh` is `push` to a POSIX shell (an empty `$'...'` string).
 const LINE_CONTINUATION_RE = /[\\`]\r?\n/g;
 const ESCAPE_CHARS_RE = /["'\\`^$]/g;
-function gateWordIn(text) {
-  if (GATE_WORD_RE.test(text)) return true;
-  return GATE_WORD_RE.test(text.replace(LINE_CONTINUATION_RE, '').replace(ESCAPE_CHARS_RE, ''));
-}
+const READ_ONLY_MERGE_RE = /(?<![\w.-])(git(?:\.exe)?(?:[ \t]+(?:--no-pager|-C[ \t]+(?:"[^"\n]*"|'[^'\n]*'|[^\s"'`;&|<>()]+)))*[ \t]+)merge(?=-(?:base|tree)(?![\w-]))/g;
+const hideReads = (text) => (text.includes('merge-') && !trunkWriteIn(text) ? text.replace(READ_ONLY_MERGE_RE, '$1read') : text);
+const anyGateWordIn = (text) => GATE_WORD_RE.test(text) || GATE_WORD_RE.test(text.replace(LINE_CONTINUATION_RE, '').replace(ESCAPE_CHARS_RE, ''));
+const gateWordIn = (text) => anyGateWordIn(hideReads(text));
 // 3.11.0 (#269): text about something else - a script, an API client, a list's `push` - holds the words too. It can push
 // or merge only when git or GitHub is in the text, or when a line hands one of the words to a program that runs a task
 // by name (`make push`, `npm run merge`). Without both there is nothing to judge. `git` counts anywhere
@@ -595,8 +600,35 @@ function parseLines(text) {
   if (seg) close('');
   else if (pending === '&&') notSimple('`&&` at the end');
   if (line.segments.length > 0) lines.push(line);
-  for (const l of lines) for (const s of l.segments) checkSegment(s);
+  const own = ownCommand(lines);
+  for (const l of lines) for (const s of l.segments) checkSegment(s, s === own);
   return lines;
+}
+
+// 3.11.1 (#279): the harness's own commands, as its documents write them. Their arguments hold a gate word
+// (`--merge-only`, a branch name, the owner's words in `--reason`) and the package name starts with `@`; they push and
+// merge nothing. Only when the whole command is that one call, or `cd <path> &&` and that call. The operations are
+// those of bin/cli.js but `install-deps` (it runs the product's own scripts); a test keeps the two lists the same.
+const CLI_OPERATIONS = new Set(['init', 'personal', 'lint', 'quality-context', 'harness-inventory', 'link-skills', 'integrate-check', 'leftovers', 'start-docker', 'upgrade', 'render', 'verify-design', 'hook-selftest', 'question-check', 'runtime-check', 'codex-trust', 'quality-report', 'review-budget']);
+const BUDGET_OPERATIONS = new Set(['begin', 'status', 'extend', 'retake', 'recheck']);
+const CLI_PACKAGE_RE = /^@crearize\/ai-dev-helm(?:@[\w.-]+)?$/;
+function isOwnCommand(words) {
+  if (words[0] === 'node') {
+    const script = /(?:^|[\\/])(review-budget|owner-guard)\.cjs$/.exec(words[1] || '');
+    if (!script) return false;
+    return script[1] === 'owner-guard' ? words.length === 3 && words[2] === '--check' : BUDGET_OPERATIONS.has(words[2]);
+  }
+  if (words[0] !== 'npx') return false;
+  let i = 1;
+  while (/^(?:-y|--yes|--no)$/.test(words[i] || '')) i++;
+  return (CLI_PACKAGE_RE.test(words[i] || '') || (words[i] === 'ai-dev-helm' && words.slice(1, i).includes('--no'))) && CLI_OPERATIONS.has(words[i + 1]);
+}
+function ownCommand(lines) {
+  if (lines.length !== 1) return null;
+  const { segments } = lines[0];
+  const last = segments[segments.length - 1];
+  const alone = segments.length === 1 || (segments.length === 2 && segments[0].words[0] === 'cd' && last.before === '&&');
+  return alone && last.after === '' && !last.quoted[0] && isOwnCommand(last.words) ? last : null;
 }
 
 // A path a location change (`move`) or `-C` may name. Returns it, or refuses.
@@ -637,8 +669,8 @@ function runsCommand(sub, words, start) {
   return false;
 }
 
-// Classify and check one segment: `kind`, and `git` / `move` details.
-function checkSegment(seg) {
+// Classify and check one segment: `kind`, and `git` / `move` details. `own`: the harness's own command (ownCommand).
+function checkSegment(seg, own = false) {
   const { words } = seg;
   const first = words[0].toLowerCase();
   if (seg.quoted[0]) notSimple('a quoted command word');
@@ -650,7 +682,7 @@ function checkSegment(seg) {
     // arguments unquoted. Either way the words git gets are not these.
     if (words[i] === '--%') notSimple('`--%`');
     if (seg.quoted[i]) continue;
-    if (words[i].length > 1 && words[i].startsWith('@')) notSimple(`\`${words[i]}\``);
+    if (!own && words[i].length > 1 && words[i].startsWith('@')) notSimple(`\`${words[i]}\``);
   }
   const op = MOVE_WORDS.get(words[0]) || (reading === 'powershell' && PS_MOVE_OPS.get(first));
   if (op) {
@@ -678,7 +710,7 @@ function checkSegment(seg) {
   }
   if (RUNNERS.has(first)) {
     seg.kind = 'run';
-    if (words.slice(1).some((w) => GATE_WORD_RE.test(w))) notSimple(`a gate word in the arguments of \`${words[0]}\``);
+    if (!own && words.slice(1).some((w) => GATE_WORD_RE.test(w))) notSimple(`a gate word in the arguments of \`${words[0]}\``);
     return;
   }
   if (first !== 'git' && first !== 'gh') notSimple(`the command \`${words[0]}\``);
@@ -1681,7 +1713,8 @@ function speedReason(range) {
   const items = [...new Set(range.files), ...(range.override ? ['Quality Gate Overrides / mutation_budget_minutes'] : [])];
   const shown = items.slice(0, MAX_LISTED_FILES).join(', ');
   const more = items.length > MAX_LISTED_FILES ? ` (+${items.length - MAX_LISTED_FILES} more)` : '';
-  return `${SPEED_PREFIX}cannot take in harness changes (gate control plane, harness config, gate parameters): ${shown}${more}. Run the quality-check skill in the normal mode.`;
+  const against = range.base ? ` Compared with ${range.base}.` : '';
+  return `${SPEED_PREFIX}cannot take in harness changes (gate control plane, harness config, gate parameters): ${shown}${more}.${against} Run the quality-check skill in the normal mode.`;
 }
 
 const NEED_FLAG = 'Quality check not passed. Run the quality-check skill before merging into main.';
@@ -2065,7 +2098,8 @@ function contextRules(a, ctx, plan = null, commandInvocations = []) {
   let noFlag = needFlagReason(a, branch);
   if (baseControl.length > 0) noFlag = controlReason(baseControl);
   else if (overrideOnly(base, configOf(ctx))) noFlag = overrideReason(base.files);
-  const verdict = rule3Flag(ctx, noFlag, null, STALE, speedRange(base.files, base.overrideChanged, base.noBase, configOf(ctx)), strict);
+  const range = speedRange(base.files, base.overrideChanged, base.noBase, configOf(ctx));
+  const verdict = rule3Flag(ctx, noFlag, null, STALE, cand.kind === 'gh' ? pullRequestRange(ctx, range) : range, strict);
   // The pull-request routes below would meet the same refusal: no hint.
   if (verdict.decision === 'block' && verdict.reason.startsWith(SPEED_PREFIX)) return verdict;
   if (cand.kind === 'gh' && verdict.decision === 'block' && verdict.rule === '3') {
@@ -2079,6 +2113,20 @@ function contextRules(a, ctx, plan = null, commandInvocations = []) {
   const trunk = pushTrunk(cand, ctx);
   const hint = noPrRouteHere(ctx) ? noPrRoute(trunk) : PR_HINT;
   return { ...verdict, reason: `${prefix}${verdict.reason.replace(/\.$/, '')}${hint}` };
+}
+
+// 3.11.1 (#279): `gh pr merge` does not say where it lands. Where the repository's default branch (origin/HEAD) is not
+// main / master and is a declared protected branch, its pull requests land there, and the harness changes that branch
+// already holds are not this one's: a speed-mode flag is then judged on what this branch adds to origin/<default>.
+function pullRequestRange(ctx, range) {
+  if (range.noBase || !speedHit(range) || !ctx.flag || ctx.flag.mode !== 'speed') return range;
+  const branch = ctx.defaultBranch;
+  if (!branch || /^(?:main|master)$/i.test(branch)) return range;
+  const trunk = { ...range, base: 'main/master' };
+  const decl = ctx.declarations;
+  if (!decl || !(decl.branches || []).includes(branch)) return trunk;
+  const diff = ctx.diffRange(`refs/remotes/origin/${branch}...HEAD`);
+  return diff ? { ...speedRange(diff.files, diff.overrideChanged, false, configOf(ctx)), base: `origin/${branch}` } : trunk;
 }
 
 // A command line the classifier will not read (over the byte budget, or a
@@ -2605,6 +2653,7 @@ function locateCandidates(lines, candLines, ctx, crlf) {
 //   diffSinceBase `{ files, overrideChanged, releaseOnly }` for `<base>...HEAD` (BASE_REFS),
 //                 or null on failure. An absent base ref is an EMPTY diff (no
 //                 exemption), not null.
+//   defaultBranch the branch refs/remotes/origin/HEAD names, or null (pullRequestRange).
 //   resolveCommit(ref) the sha `ref` names, or null. ancestor(a, b): a is an
 //                 ancestor of b - true / false, null on failure. diffRange(r):
 //                 like diffSinceFlag for the range r. A ctx without
@@ -2705,7 +2754,7 @@ function classifyText(text, ctx) {
   const always = alwaysDeny(text);
   if (always) return always;
   if (Buffer.byteLength(text, 'utf8') > MAX_COMMAND_BYTES) return gateWordFallback(text, TOO_LONG);
-  const gateWord = gateWordIn(text);
+  let gateWord = gateWordIn(text);
   if (!gateWord && !TRUNK_WRITE_RE.test(text)) return allow();
   if (gateWord && nothingToPush(text) && !unreadableConfig(ctx)) return allow();
   // A CRLF line end is read as LF (a lone CR is still not simple).
@@ -2715,10 +2764,12 @@ function classifyText(text, ctx) {
   const masked = maskMessages(body);
   // The rest of the command is judged with its message values masked.
   const judged = masked === null ? body : masked;
-  const broken = loadGuard(ctx, masked === null ? gateWord : gateWordIn(masked), judged);
+  // Any gate word loads the declared branches, a hidden read too: with them the text may name a trunk.
+  const broken = loadGuard(ctx, anyGateWordIn(judged), judged);
+  if (broken && anyGateWordIn(judged)) return deny('5', broken);
+  gateWord = gateWordIn(text);
   if (masked !== null && !gateWordIn(masked) && !trunkWriteIn(masked)) return allow(); // Only in a message.
   if (!gateWord && !trunkWriteIn(text)) return allow();
-  if (broken && gateWordIn(judged)) return deny('5', broken);
   if (gateWord && (literalRead(stripped) || literalAssignment(text))) {
     const config = ctx && ctx.gateConfig;
     return config && config.error ? deny('5', configBroken(config.error)) : allow();
@@ -3301,6 +3352,14 @@ function makeCtx(cwd) {
           if (r.ok && r.out.trim()) return diff(`${ref}...HEAD`);
         }
         return { files: [], overrideChanged: false, noBase: true }; // No base ref: no exemption (and no speed-mode flag).
+      });
+    },
+    // 3.11.1 (#279): origin's default branch, or null when origin/HEAD is not there.
+    get defaultBranch() {
+      return once('defaultBranch', () => {
+        const r = git(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']);
+        const m = r.ok && /^refs\/remotes\/origin\/(.+)$/.exec(r.out.trim());
+        return m ? m[1] : null;
       });
     },
     // H-11 / H-13: the commit `ref` names (lower case), or null.

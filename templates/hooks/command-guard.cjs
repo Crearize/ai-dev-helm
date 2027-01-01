@@ -127,11 +127,52 @@ function dropHeredocs(source, ps) {
   return out;
 }
 
+/** $( の中（from から）の終わりの次の位置。中の引用符・注記の括弧は数えない。対になる ) が無ければ -1。 */
+function closing(text, from, ps, nest = 0) {
+  const escape = ps ? '`' : '\\';
+  let [depth, quote] = [1, false];
+  if (nest > 50) return -1;
+  for (let i = from; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === escape) i += 1;
+    else if (c === '$' && text[i + 1] === '(') {
+      i = closing(text, i + 2, ps, nest + 1) - 1;
+      if (i < 0) return -1;
+    } else if (c === '"') quote = !quote;
+    else if (quote) continue;
+    else if (c === "'") {
+      i = text.indexOf("'", i + 1);
+      if (i < 0) return -1;
+    } else if (c === '#' && /[\s;(]/.test(text[i - 1])) {
+      i = text.indexOf('\n', i);
+      if (i < 0) return -1;
+    } else if (c === '(') depth += 1;
+    else if (c === ')') {
+      depth -= 1;
+      if (!depth) return i + 1;
+    }
+  }
+  return -1;
+}
+/** 同じく、終わりの次の位置。引用符がそろわない文は、括弧だけを数える。それでも無ければ、文の終わり。 */
+function substitutionEnd(text, from, ps) {
+  const exact = closing(text, from, ps);
+  if (exact >= 0) return exact;
+  let depth = 1;
+  let end = from;
+  while (end < text.length && depth) {
+    if (text[end] === '(') depth += 1;
+    if (text[end] === ')') depth -= 1;
+    end += 1;
+  }
+  return end;
+}
+
 /** 引用符と $( ) を見ながら、; && || | & 改行と括弧で分ける。[{ text, before, after }]。bash の ( ) は、中だけの場所なので { group } も残す。 */
 function splitCommands(command, ps) {
   const escape = ps ? '`' : '\\';
   const list = [];
-  let [cur, quote, depth, op] = ['', null, 0, ''];
+  let [cur, quote, op] = ['', null, ''];
   const push = (next) => {
     if (cur.trim()) list.push({ text: cur.trim(), before: op, after: next });
     cur = '';
@@ -143,19 +184,15 @@ function splitCommands(command, ps) {
     if (c === escape && quote !== "'" && next !== undefined) {
       if (next === '\n') cur += ' '; else cur += c + next;
       i += 1;
+    } else if (c === '$' && next === '(' && quote !== "'" && quote !== '`') {
+      const end = substitutionEnd(command, i + 2, ps);
+      cur += command.slice(i, end);
+      i = end - 1;
     } else if (quote) {
       cur += c;
       if (c === quote) quote = null;
     } else if (c === "'" || c === '"' || (c === '`' && !ps)) {
       quote = c;
-      cur += c;
-    } else if (c === '$' && next === '(') {
-      depth += 1;
-      cur += '$(';
-      i += 1;
-    } else if (depth) {
-      if (c === '(') depth += 1;
-      if (c === ')') depth -= 1;
       cur += c;
     } else if (ps && c === '{' && /[$@]$/.test(cur)) { // ${名前} と @{ … }
       const end = command.indexOf('}', i) < 0 ? command.length : command.indexOf('}', i) + 1;
@@ -186,7 +223,7 @@ function splitCommands(command, ps) {
 function words(text, ps) {
   const escape = ps ? '`' : '\\';
   const out = [];
-  let [cur, has, quote, depth] = ['', false, null, 0];
+  let [cur, has, quote] = ['', false, null];
   const flush = () => {
     if (has || cur) out.push(cur);
     [cur, has] = ['', false];
@@ -198,17 +235,13 @@ function words(text, ps) {
       cur += next;
       has = true;
       i += 1;
+    } else if (c === '$' && next === '(' && quote !== "'") {
+      const end = substitutionEnd(text, i + 2, ps);
+      cur += text.slice(i, end);
+      has = true;
+      i = end - 1;
     } else if (quote) {
       if (c === quote) quote = null; else cur += c;
-    } else if (c === '$' && next === '(') {
-      depth += 1;
-      cur += '$(';
-      has = true;
-      i += 1;
-    } else if (depth) {
-      if (c === '(') depth += 1;
-      if (c === ')') depth -= 1;
-      cur += c;
     } else if (c === '"' || c === "'") {
       quote = c;
       has = true;
@@ -246,14 +279,8 @@ function substitutions(text, ps) {
       out.push(text.slice(i + 1, end));
       i = end;
     } else if (text[i] === '$' && text[i + 1] === '(' && text[i + 2] !== '(' && quote !== "'") {
-      let depth = 1;
-      let end = i + 2;
-      while (end < text.length && depth) {
-        if (text[end] === '(') depth += 1;
-        if (text[end] === ')') depth -= 1;
-        end += 1;
-      }
-      out.push(text.slice(i + 2, end - 1));
+      const end = substitutionEnd(text, i + 2, ps);
+      out.push(text.slice(i + 2, text[end - 1] === ')' ? end - 1 : end));
       i = end - 1;
     }
   }
@@ -353,47 +380,83 @@ const commandsIn = (entry) => [].concat((entry.message && entry.message.content)
   const given = typeof call.arguments === 'string' ? JSON.parse(call.arguments) : call.action || call.input;
   return [call.call_id || call.id, [].concat((typeof given === 'string' ? given : given && (given.command || given.cmd)) || '').join('\n')];
 });
-/** 会話の記録のうち、道具の呼び出しと、その結果だけを読む。読めなければ「作ったと確かめられない」になる。 */
-function readSession(ev) {
+// 会話の記録を読む時間の上限と、1 行の長さの上限。記録は 1GB を超えることがあり、1 つの文字列にはできない（約 512MB まで）。
+const READ_MS = 10000;
+const MAX_LINE = 64 * 1024 * 1024;
+const CALL_OR_RESULT = ['"tool_use"', '"function_call"', '"custom_tool_call"', '"local_shell_call"', '"tool_result"', '_call_output"'].map((word) => Buffer.from(word));
+/** かたまりで読み、行（Buffer）ごとに take に渡す。長すぎる行は捨てる。時間が過ぎたら false。 */
+function eachLine(file, until, take) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buffer = Buffer.allocUnsafe(4 * 1024 * 1024);
+    let [parts, size] = [[], 0];
+    const finish = (tail) => {
+      if (size + tail.length <= MAX_LINE) take(parts.length ? Buffer.concat([...parts, tail]) : tail);
+      [parts, size] = [[], 0];
+    };
+    for (let n; (n = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0;) {
+      if (Date.now() > until) return false;
+      const read = buffer.subarray(0, n);
+      let at = 0;
+      for (let end; (end = read.indexOf(10, at)) >= 0; at = end + 1) finish(read.subarray(at, end));
+      size += n - at;
+      if (size > MAX_LINE) parts = []; else parts.push(Buffer.from(read.subarray(at)));
+    }
+    finish(Buffer.alloc(0));
+    return true;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+/** 会話の記録のうち、道具の呼び出しと、その結果だけを読む。読めないか、時間内に読み終わらなければ「作ったと確かめられない」になる。 */
+function readSession(ev, { readMs = READ_MS } = {}) {
   let loaded = null;
   const load = () => {
     if (loaded) return loaded;
+    const until = Date.now() + readMs;
     loaded = { start: null, calls: [] };
     const files = [ev.transcript_path];
     if (ev.transcript_path && ev.agent_id) files.push(path.join(String(ev.transcript_path).replace(/\.jsonl$/, ''), 'subagents', `agent-${path.basename(String(ev.agent_id))}.jsonl`));
     const current = JSON.stringify(String(ev.tool_input.command)).slice(1, -1);
     for (const file of files) {
       try {
-        const raw = fs.readFileSync(file, 'utf8');
-        const first = /"timestamp"\s*:\s*"([^"]+)"/.exec(raw);
-        if (first) loaded.start = Math.min(loaded.start === null ? Infinity : loaded.start, Date.parse(first[1]));
-        const lines = raw.split('\n');
-        const calls = lines.filter((line) => /"type"\s*:\s*"(?:tool_use|function_call|custom_tool_call|local_shell_call)"/.test(line));
-        // 今まさに判断しているコマンドは、名前が出てきた記録に数えない。前に流した同じコマンドは数える。
-        const now = calls.findLastIndex((line) => line.includes(ev.tool_use_id || current));
+        let first = null;
         const began = new Map();
         const refused = new Set();
-        const calledOrDone = [];
-        calls.forEach((line, i) => {
+        const calls = [];
+        const results = [];
+        const called = (line) => {
+          const call = { line, now: line.includes(ev.tool_use_id || current) };
+          calls.push(call);
           try {
             const entry = JSON.parse(line);
             const at = Date.parse(entry.timestamp);
-            const ids = [...line.matchAll(/"(?:id|call_id)"\s*:\s*"([^"]+)"/g)].map((m) => m[1]);
-            if (i !== now) calledOrDone.push({ at, line, ids });
+            Object.assign(call, { at, ids: [...line.matchAll(/"(?:id|call_id)"\s*:\s*"([^"]+)"/g)].map((m) => m[1]) });
             for (const [id, text] of commandsIn(entry)) {
               const ran = text.replace(/[\\`]\r?\n/g, ' ');
               if (MAKES.test(ran) || UNPACKS.test(ran)) began.set(id, at);
             }
           } catch { /* 書きかけの行 */ }
-        });
-        for (const line of lines) {
+        };
+        const done = (line) => {
           const id = /"type"\s*:\s*"(?:tool_result|\w+_call_output)"/.test(line) && /"(?:tool_use_id|call_id)"\s*:\s*"([^"]+)"/.exec(line);
           if (id && NOT_RUN.test(line)) refused.add(id[1]);
           else try {
-            if (id && began.has(id[1])) calledOrDone.push({ ids: [id[1]], at: began.get(id[1]), end: Date.parse(JSON.parse(line).timestamp), line: line.replace(/\\(?:\\|[nrt])/g, (m) => (m === '\\\\' ? m : ' ')) });
+            if (id && began.has(id[1])) results.push({ ids: [id[1]], at: began.get(id[1]), end: Date.parse(JSON.parse(line).timestamp), line: line.replace(/\\(?:\\|[nrt])/g, (m) => (m === '\\\\' ? m : ' ')) });
           } catch { /* 書きかけの行 */ }
-        }
-        loaded.calls.push(...calledOrDone.filter((call) => !call.ids.some((id) => refused.has(id))));
+        };
+        const whole = eachLine(file, until, (bytes) => {
+          if (!first) first = /"timestamp"\s*:\s*"([^"]+)"/.exec(bytes.toString('utf8'));
+          if (!CALL_OR_RESULT.some((word) => bytes.includes(word))) return;
+          const line = bytes.toString('utf8');
+          if (/"type"\s*:\s*"(?:tool_use|function_call|custom_tool_call|local_shell_call)"/.test(line)) called(line);
+          done(line);
+        });
+        if (!whole) return (loaded = { start: null, calls: [] }); // 途中までの記録では、自分のものとも他人のものとも言えない
+        if (first) loaded.start = Math.min(loaded.start === null ? Infinity : loaded.start, Date.parse(first[1]));
+        // 今まさに判断しているコマンドは、名前が出てきた記録に数えない。前に流した同じコマンドは数える。
+        const now = calls.findLast((call) => call.now);
+        for (const call of [...calls.filter((one) => one !== now && one.ids), ...results]) if (!call.ids.some((id) => refused.has(id))) loaded.calls.push(call);
       } catch { /* 読めない */ }
     }
     return loaded;
@@ -469,6 +532,62 @@ const COUNT_ONLY = /^(?:[ef]?grep|rg)\s+(?:-{1,2}[\w=-]+\s+)*-\w*[cqlL]/; // -C�
 /** 名前だけ・件数だけを出す形。 */
 const NAMES_ONLY = /^(?:cut\s+(?=.*-d\s*=)(?=.*-f\s*1(?:\s|$))|sed\s+(?:-\w+\s+)*s(.)=\.\*\1\1|awk\s+-F\s*=\s+\{\s*print\s+\$1\s*;?\s*\}|grep\s+-o\w*\s+\^\[\^=\]|wc\b|select(?:-object)?\s+(?:-(?:property|expandproperty)\s+)?name\s*$|(?:%|foreach-object)\s+name\s*$|measure-object\b)/i;
 
+/** 中身を読む。大きいもの、読めないもの、文字でないものは null。 */
+function smallText(at, limit) {
+  try {
+    if (fs.statSync(native(at)).size > limit) return null;
+    const text = fs.readFileSync(native(at), 'utf8');
+    return /\0|\r(?!\n)/.test(text) ? null : text;
+  } catch { return null; }
+}
+/** .npmrc に、認証に関わる行が 1 つも無い。 */
+const plainNpmrc = (at) => {
+  const text = /[/\\]\.npmrc$/i.test(at) ? smallText(at, 64 * 1024) : null;
+  return text !== null && !/_auth|_password|token|username|cert|key|secret|:\/\/[^/\s]*@|\$\{/i.test(text);
+};
+const SENSITIVE_NAME = /pass|pwd|key|secret|token|auth|cred|private|salt|dsn|sign|cert|cookie|session|webhook|connection/i;
+/** 鍵=値 の形で、鍵の名前にも値にも、秘密らしいところが無い行（注記の行も同じに見る）。 */
+const harmlessLine = (line) => {
+  const m = /^[\s#]*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=(.*)$/.exec(line);
+  return Boolean(m) && !SENSITIVE_NAME.test(m[1]) && !/@|pass|pwd|secret|token|key|[a-z0-9]{20}/i.test(m[2]);
+};
+const PLAIN_OPTION = { grep: /^(?:-[nEFiwhHs]+|--line-number|--ignore-case|--color=never)$/, rg: /^(?:-[nFiwHs]+|--line-number|--ignore-case|--color=never)$/ };
+/**
+ * .env から名前を探すだけで、画面に出る行が全部「秘密でない行」。決められないときは false（別の AI に聞く）。
+ * 当たる行は、実際の道具より広めに数える（大文字と小文字を区別せず、行頭の指定も見ない）。
+ */
+function harmlessSearch(name, rest, locate) {
+  const tool = name === 'select-string' ? name : name === 'rg' ? 'rg' : /^[ef]?grep$/.test(name) ? 'grep' : null;
+  if (!tool || (tool === 'rg' && process.env.RIPGREP_CONFIG_PATH)) return false;
+  const given = [];
+  const named = {};
+  for (let i = 0; i < rest.length; i += 1) {
+    if (!/^-/.test(rest[i])) given.push(rest[i]);
+    else if (tool !== 'select-string') {
+      if (!PLAIN_OPTION[tool].test(rest[i])) return false;
+    } else if (/^-(?:path|literalpath|pattern)$/i.test(rest[i]) && rest[i + 1] !== undefined) {
+      const key = /^-pattern$/i.test(rest[i]) ? 'pattern' : 'path';
+      if (named[key] !== undefined) return false;
+      named[key] = rest[i += 1];
+    } else if (!/^-simplematch$/i.test(rest[i])) return false;
+  }
+  const pattern = named.pattern === undefined ? given.shift() : named.pattern;
+  const files = named.path === undefined ? given : [named.path, ...given];
+  if (!files.length || !/^(?:[\w|^=()]|\\\|)+$/.test(pattern || '')) return false;
+  let finds;
+  try { finds = new RegExp(pattern.replace(/\\\|/g, '|').replace(/\^/g, ''), 'i'); } catch { return false; }
+  const hits = [];
+  for (const file of files) {
+    const { at, partial, loose } = locate(file);
+    if (!at || partial || loose || !/[/\\]\.env(?:\.[\w.-]+)?$/i.test(at)) return false;
+    if (!lookAt(at).exists) continue;
+    const text = smallText(at, 1024 * 1024);
+    if (text === null) return false;
+    hits.push(...text.split(/\r?\n/).filter((line) => line && finds.test(line)));
+  }
+  return hits.length > 0 && hits.every(harmlessLine);
+}
+
 /**
  * @param {string} command
  * @param {object} ev フックの入力
@@ -486,6 +605,7 @@ function detect(command, ev, { session, docker = runDocker }) {
   // Codex は、コマンドごとの作業場所の指定をフックに渡さない。絶対パスの cd があるまで、相対パスの行き先は決まらない。
   let sure = agentOf(ev) !== 'codex';
   const started = new Set(); // 同じコマンドで package.json を作った場所
+  let filled = []; // && だけでつないだ前の文が、リポジトリやフォルダの写しを作る場所。{ at, from: 写しの元 }
   /** 中で変えた場所と変数が、外に残らないもの。 */
   const scoped = (run) => {
     const keep = [dir, dirs, before, sure, vars];
@@ -504,6 +624,7 @@ function detect(command, ev, { session, docker = runDocker }) {
         const name = a || b || c;
         if (Object.hasOwn(vars, name)) return vars[name];
         if (/^(?:TEMP|TMP|TMPDIR)$/i.test(name)) return TEMP;
+        if (/^(?:LOCALAPPDATA|APPDATA|ORCA_CHAT_SCRATCH_DIR)$/i.test(name) && process.env[name.toUpperCase()]) return slash(process.env[name.toUpperCase()]);
         return /^(?:HOME|USERPROFILE)$/i.test(name) ? HOME : whole;
       });
       if (t === before) break;
@@ -515,6 +636,9 @@ function detect(command, ev, { session, docker = runDocker }) {
     const t = expand(word);
     const cut = t.search(/[*?[]|\$|`|%[A-Za-z_]+%|\{\w+\.\.\w+/);
     const fixed = cut < 0 ? t : t.slice(0, cut).replace(/[^/\\]*$/, '');
+    // 決まらない部分より後ろで上のフォルダに戻る形は、どこにもなり得る。
+    if (cut >= 0 && /(?:^|[/\\])\.\.(?:[/\\]|$)/.test(t.slice(fixed.length))) return { at: null, partial: true };
+    if (!fixed && /^[\w.-]*[*?[]/.test(t)) return { at: dir && sure ? native(dir) : null, partial: true }; // 今いる場所の一部
     if (!fixed || (cut >= 0 && /^[/\\]$/.test(fixed))) return { at: null, partial: true };
     // .. は先に畳む。Linux・macOS は、無いフォルダをはさむ .. を「無い」と答える。
     const absolute = path.isAbsolute(native(fixed));
@@ -567,7 +691,10 @@ function detect(command, ev, { session, docker = runDocker }) {
     if (depth > 4) return;
     const list = splitCommands(dropHeredocs(source, ps), ps);
     const groups = [];
+    const outside = filled;
+    filled = [];
     list.forEach((part, index) => {
+      if (part.before !== '&&') filled = [];
       if (part.group === '(') return void groups.push([dir, [...dirs], before, sure, { ...vars }]);
       if (part.group === ')') {
         if (groups.length) [dir, dirs, before, sure, vars] = groups.pop();
@@ -592,7 +719,7 @@ function detect(command, ev, { session, docker = runDocker }) {
         } else if (value.length <= 1 && typeof (value[0] || '') === 'string') {
           // mktemp の行き先は、まだ無い専用の場所とみなす。ほかのコマンドの出力は、分からないまま残す。
           if (/^\$\(\s*mktemp\b/.test(value[0] || '')) vars[assign[1]] = `${TEMP}/mktemp-${crypto.randomUUID()}`;
-          else if (/\$\(|`/.test(value[0] || '') || (ps && value[0] === '@')) delete vars[assign[1]];
+          else if (/\$\(|`/.test(expand(value[0] || '')) || (ps && value[0] === '@')) delete vars[assign[1]];
           else vars[assign[1]] = expand(value[0] || '');
           return;
         }
@@ -731,13 +858,28 @@ function detect(command, ev, { session, docker = runDocker }) {
         if (!targets.length || targets.some((a) => !/^(?:\$!|%\d+)$/.test(expand(a)))) add('この作業が起こしたと確かめられない処理の停止', text);
       }
       if (!stored) secrets({ name, line, rest, plain, flag, outs, text, piped: pipeline(list, index, ps), ps });
+      if (name === 'cp' && flag(/^(?:-\w*[raR]\w*|--recursive|--archive)$/) && plain.length === 2) fill(plain[1], dir, sure, plain[0]);
       if (/^(?:npm|pnpm|yarn)$/.test(name) && plain[0] === 'init' && dir) started.add(dir);
       if (/^(?:npm|pnpm|yarn)$/.test(name) && /^(?:i|install|add|ci|update|up)$/.test(plain[0] || (name === 'yarn' && !rest.length ? 'install' : '')) &&
-        !flag(/^(?:-g|--global|--prefix|--dir|--cwd|-C)(?:=|$)/) && dir && !started.has(dir) && !fs.existsSync(path.join(native(dir), 'package.json'))) {
+        !flag(/^(?:-g|--global|--prefix|--dir|--cwd|-C)(?:=|$)/) && dir && !started.has(dir) && !fs.existsSync(path.join(native(dir), 'package.json')) && !inFilled()) {
         add('package.json の無い場所での導入（親のフォルダの依存を書き換える）', `${text}（場所: ${slash(dir)}）`);
       }
     });
+    filled = outside;
   };
+  /** word に、まだ無い場所が書かれていれば、この文がそこを作る。 */
+  const fill = (word, base, known, from) => {
+    const place = (one) => {
+      const t = expand(one || '');
+      if (!t || /[*?[$`%{]/.test(t)) return null;
+      if (path.isAbsolute(native(t))) return path.normalize(native(t));
+      return base && known ? path.join(native(base), native(t)) : null;
+    };
+    const [at, source] = [place(word), from === undefined ? undefined : place(from)];
+    if (at && source !== null && !lookAt(at).exists) filled.push({ at, from: source });
+  };
+  const inFilled = () => !lookAt(dir).exists && filled.some(({ at, from }) => (same(dir) === same(at) || under(dir, at)) &&
+    (from === undefined || fs.existsSync(path.join(from, path.relative(at, native(dir)), 'package.json'))));
 
   /** 後ろに続く | の先の文。 */
   const pipeline = (list, index, ps) => {
@@ -756,11 +898,13 @@ function detect(command, ev, { session, docker = runDocker }) {
       const pattern = PATTERN_FIRST.has(name) && !flag(name === 'select-string' ? /^-(?:literal)?path$/i : /^-\w*[ef]$|^--(?:regexp|file|expression|from-file)/);
       const files = plain.slice(pattern ? 1 : 0).filter((a) => SECRET_FILE.test(expand(a)));
       const secret = files.filter((a) => {
-        const { at, partial } = locate(a);
+        const { at, partial, loose } = locate(a);
         if (!at || partial) return true;
-        return lookAt(at).exists;
+        return lookAt(at).exists && (loose || !plainNpmrc(at));
       });
-      if (!secret.length) return;
+      if (!secret.length || harmlessSearch(name, rest, locate)) return;
+      // その場の書き換えは、画面に出さない。
+      if (name === 'sed' && flag(/^(?:-[nErszu]*i|--in-place(?:=|$))/) && !/\/(?:dev|proc)\//.test(line)) return;
       what = '認証情報のファイルを表示';
       filtered = FILTER.has(name) || secret.some((a) => !locate(a).at);
     }
@@ -786,6 +930,9 @@ function detect(command, ev, { session, docker = runDocker }) {
     }
     const [verb, ...args] = rest;
     const plain = args.filter((a) => !/^-/.test(a)).map(expand);
+    const operands = args.filter((a, i) => !/^-/.test(a) && !/^(?:-[bBocju]|--(?:reason|branch|depth|origin|config|jobs|filter|reference|template))$/.test(args[i - 1] || ''));
+    if (verb === 'worktree' && operands[0] === 'add' && operands[1]) fill(operands[1], at, known);
+    if (verb === 'clone' && operands.length === 2) fill(operands[1], at, known);
     const has = (re) => args.some((a) => re.test(a));
     const changes = (paths = [], more = [], place = at) => {
       const status = place && git(place, ['status', '--porcelain=v1', '-z', ...more, ...(paths.length ? ['--untracked-files=no', '--', ...paths] : [])]);
