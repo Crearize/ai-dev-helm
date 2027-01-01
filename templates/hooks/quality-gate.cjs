@@ -85,7 +85,8 @@
 //     subcommand is from GIT_SUBCOMMANDS (so no `config`, no alias) and carries
 //     no option that makes git run a command string (`runsCommand`).
 //     `gh`: the subcommand is from GH_SUBCOMMANDS (no `alias`, no extension).
-//     A runner: no gate word in its arguments (`npx -c "git push"`).
+//     A runner: no gate word in its arguments (`npx -c "git push"`). Not so the harness's own commands
+//     (`ownCommand`, 3.11.1), which may hold one, and a word starting with `@`.
 //     A location change: exactly one path (in PowerShell optionally after
 //     `-Path` / `-LiteralPath`); `popd` none.
 //   - In `git` / `gh` words: no unquoted single-dash option carrying anything
@@ -283,7 +284,7 @@
 // every rule above that names "the trunk" as the branch being protected uses
 // T (`isMainBranch`, the trunk-write screen, the sync forms). The comparison
 // base (`BASE_REFS`, `origin/<trunk>` of the pull request hints) stays main /
-// master. P is read from the payload cwd's repository, as the union of the
+// master, but for a pull request with a speed-mode flag (`pullRequestRange`, 3.11.1). P is read from the payload cwd's repository, as the union of the
 // manifest committed at HEAD and at the trunk (`<trunk>` is the first of
 // BASE_REFS that exists) - never the working tree, which `upgrade` rewrites -
 // for a command with a gate word (`declarations`; a trunk rewrite with none is
@@ -608,7 +609,7 @@ function parseLines(text) {
 // 3.11.1 (#279): the harness's own commands, as its documents write them. Their arguments hold a gate word
 // (`--merge-only`, a branch name, the owner's words in `--reason`) and the package name starts with `@`; they push and
 // merge nothing. Only when the whole command is that one call, or `cd <path> &&` and that call. The operations are
-// those of bin/cli.js but `install-deps` (it runs the product's own scripts); a test keeps the two lists the same.
+// those of bin/cli.js; a test keeps the two lists the same.
 const CLI_OPERATIONS = new Set(['init', 'personal', 'lint', 'quality-context', 'harness-inventory', 'link-skills', 'integrate-check', 'leftovers', 'start-docker', 'upgrade', 'render', 'verify-design', 'hook-selftest', 'question-check', 'runtime-check', 'codex-trust', 'quality-report', 'review-budget']);
 const BUDGET_OPERATIONS = new Set(['begin', 'status', 'extend', 'retake', 'recheck']);
 const CLI_PACKAGE_RE = /^@crearize\/ai-dev-helm(?:@[\w.-]+)?$/;
@@ -621,7 +622,7 @@ function isOwnCommand(words) {
   if (words[0] !== 'npx') return false;
   let i = 1;
   while (/^(?:-y|--yes|--no)$/.test(words[i] || '')) i++;
-  return (CLI_PACKAGE_RE.test(words[i] || '') || (words[i] === 'ai-dev-helm' && words.slice(1, i).includes('--no'))) && CLI_OPERATIONS.has(words[i + 1]);
+  return (CLI_PACKAGE_RE.test(words[i] || '') || (words[i] === 'ai-dev-helm' && words.slice(1, i).every((word) => word === '--no') && i > 1)) && CLI_OPERATIONS.has(words[i + 1]);
 }
 function ownCommand(lines) {
   if (lines.length !== 1) return null;
@@ -2115,14 +2116,14 @@ function contextRules(a, ctx, plan = null, commandInvocations = []) {
   return { ...verdict, reason: `${prefix}${verdict.reason.replace(/\.$/, '')}${hint}` };
 }
 
-// 3.11.1 (#279): `gh pr merge` does not say where it lands. Where the repository's default branch (origin/HEAD) is not
+// 3.11.1 (#279): `gh pr merge` (and the same through `gh api`) does not say where it lands. Where the repository's default branch (origin/HEAD) is not
 // main / master and is a declared protected branch, its pull requests land there, and the harness changes that branch
 // already holds are not this one's: a speed-mode flag is then judged on what this branch adds to origin/<default>.
 function pullRequestRange(ctx, range) {
   if (range.noBase || !speedHit(range) || !ctx.flag || ctx.flag.mode !== 'speed') return range;
   const branch = ctx.defaultBranch;
   if (!branch || /^(?:main|master)$/i.test(branch)) return range;
-  const trunk = { ...range, base: 'main/master' };
+  const trunk = { ...range, base: 'main / master' };
   const decl = ctx.declarations;
   if (!decl || !(decl.branches || []).includes(branch)) return trunk;
   const diff = ctx.diffRange(`refs/remotes/origin/${branch}...HEAD`);

@@ -545,11 +545,14 @@ const plainNpmrc = (at) => {
   const text = /[/\\]\.npmrc$/i.test(at) ? smallText(at, 64 * 1024) : null;
   return text !== null && !/_auth|_password|token|username|cert|key|secret|:\/\/[^/\s]*@|\$\{/i.test(text);
 };
-const SENSITIVE_NAME = /pass|pwd|key|secret|token|auth|cred|private|salt|dsn|sign|cert|cookie|session|webhook|connection/i;
+const SENSITIVE_NAME = /pass|pwd|psw|phrase|pw(?![a-z])|pin(?![a-z])|otp|cvv|code|seed|login|licen[cs]e|key|secret|token|auth|cred|private|salt|dsn|sign|cert|cookie|session|webhook|connection/i;
+// 秘密の呼び名は数え切れないので、名前が設定と分かるものか、値が決まった形のものだけを認める。
+const SETTING_NAME = /(?:^|_)(?:NAME|PROJECT|HOST|PORTS?|MODE|ENV|DIR|PATH|LEVEL|REGION|VERSION|TAG|IMAGE|TZ|LANG|LOCALE|PROFILE)$/i;
+const PLAIN_VALUE = /^\s*(["']?)(?:\d{1,5}|true|false|yes|no|on|off|(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d{1,5})?)?\1\s*$/i;
 /** 鍵=値 の形で、鍵の名前にも値にも、秘密らしいところが無い行（注記の行も同じに見る）。 */
 const harmlessLine = (line) => {
   const m = /^[\s#]*(?:export\s+)?([A-Za-z_][\w.-]*)\s*=(.*)$/.exec(line);
-  return Boolean(m) && !SENSITIVE_NAME.test(m[1]) && !/@|pass|pwd|secret|token|key|[a-z0-9]{20}/i.test(m[2]);
+  return Boolean(m) && !SENSITIVE_NAME.test(m[1]) && (PLAIN_VALUE.test(m[2]) || (SETTING_NAME.test(m[1]) && !/@|pass|pwd|secret|token|key|[a-z0-9]{20}/i.test(m[2])));
 };
 const PLAIN_OPTION = { grep: /^(?:-[nEFiwhHs]+|--line-number|--ignore-case|--color=never)$/, rg: /^(?:-[nFiwHs]+|--line-number|--ignore-case|--color=never)$/ };
 /**
@@ -636,9 +639,8 @@ function detect(command, ev, { session, docker = runDocker }) {
     const t = expand(word);
     const cut = t.search(/[*?[]|\$|`|%[A-Za-z_]+%|\{\w+\.\.\w+/);
     const fixed = cut < 0 ? t : t.slice(0, cut).replace(/[^/\\]*$/, '');
-    // 決まらない部分より後ろで上のフォルダに戻る形は、どこにもなり得る。
-    if (cut >= 0 && /(?:^|[/\\])\.\.(?:[/\\]|$)/.test(t.slice(fixed.length))) return { at: null, partial: true };
-    if (!fixed && /^[\w.-]*[*?[]/.test(t)) return { at: dir && sure ? native(dir) : null, partial: true }; // 今いる場所の一部
+    // 今いる場所の一部。無いフォルダへの cd は失敗し、後ろの文は元の場所で動く。後ろで上のフォルダに戻る形は、どこにもなり得る。
+    if (!fixed && /^[\w.-]*[*?[]/.test(t)) return { at: dir && sure && lookAt(dir).exists && !/[/\\]\.\.(?:[/\\]|$)/.test(t) ? native(dir) : null, partial: true };
     if (!fixed || (cut >= 0 && /^[/\\]$/.test(fixed))) return { at: null, partial: true };
     // .. は先に畳む。Linux・macOS は、無いフォルダをはさむ .. を「無い」と答える。
     const absolute = path.isAbsolute(native(fixed));
