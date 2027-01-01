@@ -421,9 +421,17 @@ const DECISIONS = [
   /(?:承認|許可)を?(?:お願い(?:します|いたします|できますか|したい(?:です)?)|いただけますか)$/,
   /レビューを(?:もう|あと)?\s*[\d０-９一二三]+\s*巡(?:追加|回)しますか$/,
   /(?:どちら|どれ|いずれ)(?:の(?:案|方針))?[をにがで]?(?:選びます|選択します|します|進めます|希望します|よいです|いいです|よろしい(?:です|でしょう)|です)か$/,
-  /(?:選んで|選択して|お選び|選択をお願いして)ください$/,
   /^(?:do you approve\b|should (?:i|we)\b|which (?:one|option)\b|please (?:choose|select)\b)[^!?.]*$/i,
 ];
+// 使い方の説明にも多いので、行の終わりだけを見る。
+const CHOOSE = /(?:選んで|選択して|お選び|選択をお願いして)ください$/;
+// 3.11.1 (#279): 問いは行の途中にも書かれる。文の終わりで分ける。「？」の後に「と」「という」「を」などが続くのは、聞いたことの報告。
+const SENTENCE_END = /(?<=[。．！!])(?!と(?:書|記|述|伝|案内|い[うっ]))|(?<=[？?])(?!\s*(?:と(?!くに|ころ|もに|りあえず|ても|はいえ)|って|[をへに]|の(?!ち))|\s+[a-z][^\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]*$)/u;
+// 読み手がすることの後に続く依頼（「確認いただけたら」「確認が済んだら」「ご覧になってから」）と、済んだことを受けた依頼は、今の依頼。
+const ASKED_NOW = /いただ(?:け|いて|いたら|きましたら)|(?:ので|ため)[、,]?\s*改めて|^(?!.*(?:改めて|後ほど|その時点で|その際に)).*(?:確認|ご覧|お読み|目を通)[^、。]{0,8}(?:[ただ]ら|[てで]から|しだい|次第)/;
+/** 後で頼むと述べるだけの文。「CI が通ったら、マージしてよいですか」は、今の依頼。「改めて」は、いつかが書いてあるときだけ。 */
+const askedLater = (sentence) => !/か$/.test(sentence) && !ASKED_NOW.test(sentence) &&
+  /(?:[ただ]ら|後|次第|しだい|から|時点|とき|際)[^。]*改めて|後ほど|その時点で|その際に|(?:終わった|済んだ|完了した|そろった|揃った|まとまった|できた|出た|届いた|戻った)ら|しだい|次第(?!で)|[てで]から/.test(sentence);
 const TEXT_ONLY = /自由(?:記述|回答)|(?:前提|範囲)[^。！？\n]{0,24}(?:決め直|見直|再検討)|複合判断/;
 const UNAVAILABLE = /(?:質問機能|質問ツール|AskUserQuestion|request_user_input(?:_async)?)[^\n。]{0,12}(?:使えな|使えません|利用できな|利用できません|利用不可|使用できな|ないため|ありません)/;
 const unformat = (text) => text.replace(/\*\*|__/g, '').trim().replace(/^(?:[-*+#]+|\d+[.)])\s+/, '');
@@ -441,11 +449,15 @@ function decisionInText(text, input, asked) {
     UNAVAILABLE.test(plainText(body));
   for (const line of body.split('\n')) {
     const plain = unformat(plainText(line));
-    if (!plain || (headerClass(plain) && (unavailable || TEXT_ONLY.test(plain)))) continue;
+    if (!plain || line.includes(SELF_MARK) || (headerClass(plain) && (unavailable || TEXT_ONLY.test(plain)))) continue;
     if (/^(?:【|\[)?(?:回答|確認|承認|質問|送信)済み?(?:】|\]|[:：])/.test(plain)) continue;
-    const prompt = plain.replace(/[。．.!！?？]+$/, '').trimEnd();
-    if (!DECISIONS.some((pattern) => pattern.test(prompt))) continue;
-    if (!asked?.has(questionKey(line))) return true;
+    if (asked?.has(questionKey(line))) continue;
+    const sentences = plain.split(SENTENCE_END).map((sentence) => sentence.replace(/[。．.!！?？]+$/, '').trim()).filter(Boolean);
+    for (const [i, sentence] of sentences.entries()) {
+      if (!DECISIONS.some((pattern) => pattern.test(sentence)) && !(i === sentences.length - 1 && CHOOSE.test(sentence))) continue;
+      const key = questionKey(sentence);
+      if (!askedLater(sentence) && ![...(asked || [])].some((question) => question.includes(key))) return true;
+    }
   }
   return false;
 }
