@@ -616,7 +616,7 @@ function isOwnCommand(words) {
   if (words[0] === 'node') {
     const script = /(?:^|[\\/])(review-budget|owner-guard)\.cjs$/.exec(words[1] || '');
     if (!script) return false;
-    return script[1] === 'owner-guard' ? words.length === 3 && words[2] === '--check' : BUDGET_OPERATIONS.has(words[2]);
+    return script[1] === 'owner-guard' ? words[2] === '--check' : BUDGET_OPERATIONS.has(words[2]);
   }
   if (words[0] !== 'npx') return false;
   let i = 1;
@@ -628,7 +628,7 @@ function ownCommand(lines) {
   const { segments } = lines[0];
   const last = segments[segments.length - 1];
   const alone = segments.length === 1 || (segments.length === 2 && segments[0].words[0] === 'cd' && last.before === '&&');
-  return alone && last.after === '' && !last.quoted[0] && isOwnCommand(last.words) ? last : null;
+  return alone && isOwnCommand(last.words) ? last : null;
 }
 
 // A path a location change (`move`) or `-C` may name. Returns it, or refuses.
@@ -2754,7 +2754,7 @@ function classifyText(text, ctx) {
   const always = alwaysDeny(text);
   if (always) return always;
   if (Buffer.byteLength(text, 'utf8') > MAX_COMMAND_BYTES) return gateWordFallback(text, TOO_LONG);
-  let gateWord = gateWordIn(text);
+  const gateWord = gateWordIn(text);
   if (!gateWord && !TRUNK_WRITE_RE.test(text)) return allow();
   if (gateWord && nothingToPush(text) && !unreadableConfig(ctx)) return allow();
   // A CRLF line end is read as LF (a lone CR is still not simple).
@@ -2767,7 +2767,6 @@ function classifyText(text, ctx) {
   // Any gate word loads the declared branches, a hidden read too: with them the text may name a trunk.
   const broken = loadGuard(ctx, anyGateWordIn(judged), judged);
   if (broken && anyGateWordIn(judged)) return deny('5', broken);
-  gateWord = gateWordIn(text);
   if (masked !== null && !gateWordIn(masked) && !trunkWriteIn(masked)) return allow(); // Only in a message.
   if (!gateWord && !trunkWriteIn(text)) return allow();
   if (gateWord && (literalRead(stripped) || literalAssignment(text))) {

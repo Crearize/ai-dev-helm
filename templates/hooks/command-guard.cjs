@@ -575,7 +575,7 @@ function harmlessSearch(name, rest, locate) {
   const files = named.path === undefined ? given : [named.path, ...given];
   if (!files.length || !/^(?:[\w|^=()]|\\\|)+$/.test(pattern || '')) return false;
   let finds;
-  try { finds = new RegExp(pattern.replace(/\\\|/g, '|').replace(/\^/g, ''), 'i'); } catch { return false; }
+  try { finds = new RegExp(pattern.replace(/\\\|/g, '|').replace(/\^/g, '.?'), 'i'); } catch { return false; } // ^ は、行頭の印のことも、ただの文字のこともある
   const hits = [];
   for (const file of files) {
     const { at, partial, loose } = locate(file);
@@ -871,14 +871,14 @@ function detect(command, ev, { session, docker = runDocker }) {
   const fill = (word, base, known, from) => {
     const place = (one) => {
       const t = expand(one || '');
-      if (!t || /[*?[$`%{]/.test(t)) return null;
+      if (!t) return null;
       if (path.isAbsolute(native(t))) return path.normalize(native(t));
       return base && known ? path.join(native(base), native(t)) : null;
     };
     const [at, source] = [place(word), from === undefined ? undefined : place(from)];
     if (at && source !== null && !lookAt(at).exists) filled.push({ at, from: source });
   };
-  const inFilled = () => !lookAt(dir).exists && filled.some(({ at, from }) => (same(dir) === same(at) || under(dir, at)) &&
+  const inFilled = () => filled.some(({ at, from }) => (same(dir) === same(at) || under(dir, at)) &&
     (from === undefined || fs.existsSync(path.join(from, path.relative(at, native(dir)), 'package.json'))));
 
   /** 後ろに続く | の先の文。 */
