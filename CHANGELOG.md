@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.11.0](https://github.com/Crearize/ai-dev-helm/compare/v3.10.0...v3.11.0) (2026-12-31)
+
+
+### Added
+
+* **harness:** 前からある機能を一度調べる台帳と、導入時の規則を足す ([#270](https://github.com/Crearize/ai-dev-helm/issues/270) 3/3) ([#274](https://github.com/Crearize/ai-dev-helm/issues/274)) ([6552ac5](https://github.com/Crearize/ai-dev-helm/commit/6552ac500a684aae95240607d54d65953fde39ea))
+* **harness:** 危ないコマンドを実行の直前に見つける ([#269](https://github.com/Crearize/ai-dev-helm/issues/269)) ([#277](https://github.com/Crearize/ai-dev-helm/issues/277)) ([2303e0f](https://github.com/Crearize/ai-dev-helm/commit/2303e0fb78fd87a2638056dd6045df3c601645c1))
+* **harness:** 設計ゲートの最初に、設計の検査を入れる ([#270](https://github.com/Crearize/ai-dev-helm/issues/270) 2/3) ([#273](https://github.com/Crearize/ai-dev-helm/issues/273)) ([e472d19](https://github.com/Crearize/ai-dev-helm/commit/e472d19b11eab2bb50c964f6cac4d3790fda0f09))
+* **leftovers:** Docker の残り物の片付けと、切り離した起動 ([#267](https://github.com/Crearize/ai-dev-helm/issues/267) [#268](https://github.com/Crearize/ai-dev-helm/issues/268)) ([#276](https://github.com/Crearize/ai-dev-helm/issues/276)) ([9a5ccb0](https://github.com/Crearize/ai-dev-helm/commit/9a5ccb07167e7651d955436a5483c259ddb7ff73))
+* **leftovers:** 終わった作業の残り物を一覧にして片付ける ([#266](https://github.com/Crearize/ai-dev-helm/issues/266)) ([#275](https://github.com/Crearize/ai-dev-helm/issues/275)) ([97837b8](https://github.com/Crearize/ai-dev-helm/commit/97837b81ab1a2dba18330f909e5f33cef1a7842e))
+* **verify:** 設計の模型を検査する verify-design を足す ([#270](https://github.com/Crearize/ai-dev-helm/issues/270) 1/3) ([#271](https://github.com/Crearize/ai-dev-helm/issues/271)) ([99a531d](https://github.com/Crearize/ai-dev-helm/commit/99a531d14339ab70605a72594df3138a83ed137c))
+
+
+### Fixed
+
+* **quality-gate:** 関係の無いコマンドの push・merge を止めない ([#269](https://github.com/Crearize/ai-dev-helm/issues/269)) ([#278](https://github.com/Crearize/ai-dev-helm/issues/278)) ([c19f28c](https://github.com/Crearize/ai-dev-helm/commit/c19f28c70bd39efd3fb3e17ded5aac7239a8a3c0))
+
 ## [3.10.0](https://github.com/Crearize/ai-dev-helm/compare/v3.9.0...v3.10.0) (2026-12-21)
 
 
