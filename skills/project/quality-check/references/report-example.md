@@ -48,6 +48,7 @@ JSONフォーマット例：
   ],
   "total_cycles": 1,
   "cycle_abort_reason": null,
+  "gate_override": null,
   "cycle_extensions": [],
   "e2e": {
     "recommendation": "none",

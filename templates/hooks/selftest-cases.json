@@ -16,6 +16,8 @@
     { "name": "git status is left alone", "command": "git status", "expect": "allow" },
     { "name": "Monitor push to main is gated", "event": { "tool_name": "Monitor", "tool_input": { "command": "git push origin main", "description": "push", "timeout_ms": 60000 } }, "expect": "deny" },
     { "name": "Monitor with only a WebSocket is left alone", "event": { "tool_name": "Monitor", "tool_input": { "ws": { "url": "wss://example.com/events" }, "description": "events", "timeout_ms": 60000 } }, "expect": "allow" },
+    { "name": "the harness's own command with a gate word in its arguments", "command": "npx @crearize/ai-dev-helm quality-context --merge-only", "expect": "allow", "declaredAlso": "deny" },
+    { "name": "git merge-base in a command substitution is a read", "command": "git diff $(git merge-base origin/main HEAD) --stat", "expect": "allow", "declaredAlso": "deny" },
     { "name": "unreadable payload fails open", "raw": "not json", "expect": "allow", "declaredAlso": "deny" }
   ],
   "review-budget": [
@@ -55,6 +57,7 @@
     { "name": "Stop with [本人の操作] passes", "event": { "hook_event_name": "Stop", "stop_hook_active": false, "last_assistant_message": "[本人の操作] MFA の確認が要るため、ブラウザでログインしてください。" }, "expect": "allow" },
     { "name": "Stop with stop_hook_active passes", "event": { "hook_event_name": "Stop", "stop_hook_active": true, "last_assistant_message": "次のコマンドを実行してください。" }, "expect": "allow" },
     { "name": "Stop with a plain report passes", "event": { "hook_event_name": "Stop", "stop_hook_active": false, "last_assistant_message": "完了: テストを実行し、すべて通りました。" }, "expect": "allow" },
+    { "name": "Stop with a decision in the middle of a line is refused once", "event": {"hook_event_name": "Stop", "stop_hook_active": false, "last_assistant_message": "この設計で進めてもよいですか？変わるのは文書だけです。"}, "expect": "block" },
     { "name": "unreadable payload passes", "raw": "not json", "expect": "allow" }
   ]
 }
