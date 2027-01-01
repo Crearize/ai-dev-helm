@@ -17,7 +17,7 @@ description: マージ前に必ず実行。静的チェック・テスト・体�
 
 - **feature ブランチへの `git push` にフラグは不要**（ゲート対象外。refspec に `%` を含む語・`~` で始まる語がある場合を除く（「hook の完全な契約」の「対象」参照）。ゲート語を含むコマンドは「判定する形」に従う）。レビュー前の push・バックアップ push は自由に行える
 - CIはビルド確認のみ。静的チェック・テスト・レビューは全てローカルで実施する
-- 実行開始時（Step 0 冒頭）に既存の `.quality-check-passed` と `.quality-check-report.json` を削除する（古い許可証・レポートの残留防止）。前回のフラグの後に main を取り込んだだけなら、その前に「取り込みの再確認」を判定する（YES なら消さず、Step 2〜3 だけ — [references/carried-recheck.md](references/carried-recheck.md)）
+- 実行開始時（Step 0 冒頭）に既存の `.quality-check-passed` と `.quality-check-report.json` を削除する（古い許可証・レポートの残留防止。許可証は、消す前に `review-budget recheck` で記録する）。前回のフラグの後に main を取り込んだだけなら、その前に「取り込みの再確認」を判定する（YES なら消さず、Step 2〜3 だけ — [references/carried-recheck.md](references/carried-recheck.md)）
 
 ---
 
@@ -26,7 +26,7 @@ description: マージ前に必ず実行。静的チェック・テスト・体�
 ```
 Step -1: ハーネスのみの変更（ゲートのパラメータ・制御面に当たる差分を除く。定義は「ハーネスのみ変更の免除」節）か判定 → 該当なら終了
   ↓
-Step 0: 既存フラグ・レポートの削除（レポート初期化）+ ドキュメント更新の確認（feature-documentation）
+Step 0: 前回の通過の記録（recheck）→ 既存フラグ・レポートの削除（レポート初期化）+ ドキュメント更新の確認（feature-documentation）
   ↓
 Step 1: 変更領域の判定 + リスクレベル判定（High/Medium/Low）+ ゲートパラメータ上書きの読み取り
   ↓
@@ -67,7 +67,7 @@ Step 6: レポートデータ保存 + フラグ作成（安全側でない差異
 | Step 4-1（レビュアーの指示文） | [references/reviewer-prompts.md](references/reviewer-prompts.md) |
 | 高が 1 件でも出た（誤検出と考えるものも）、客先に出る部分の中が出た | [references/step4-fix.md](references/step4-fix.md) |
 | 2 巡目に入る、停滞・構造的停滞・上限 | [references/step4-cycle2.md](references/step4-cycle2.md) |
-| レビュアー・委任先が途中で止まった | [references/step4-resume.md](references/step4-resume.md) |
+| レビュアー・委任先が途中で止まった、一度通った枝でもう一度行う | [references/step4-resume.md](references/step4-resume.md) |
 | Step 4-4（レポートの例） | [references/report-example.md](references/report-example.md) |
 | Step 5・6 | [references/step5-step6.md](references/step5-step6.md) |
 | 確認待ち、未追跡の確認が OK でない、打ち切り、設計との差異 | [references/step6-exceptions.md](references/step6-exceptions.md) |

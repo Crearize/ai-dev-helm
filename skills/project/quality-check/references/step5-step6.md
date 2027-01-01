@@ -31,7 +31,7 @@ Step 0 以降の各ステップで蓄積してきた`.quality-check-report.json`
 
 **フラグ作成の前に、Step 5 で生じた差分（永続台帳の更新・撃殺テスト・新規 E2E シナリオ・E2E 失敗の修正）がコミット済みであることを確認する（MUST）**（台帳はハーネス免除の対象外のため、フラグ発行後のコミットはフラグを無効化する — 下記「フラグの性質」）。あわせて、**追跡ファイルに未コミットの変更が無いこと**（`git status --short --untracked-files=no` が空）を確かめる（MUST）。フラグは HEAD を記録するので、未コミットの追跡ファイルの変更は、レビューされても PR に入らない。出たら、変更に属するものはパスを指定してコミットし（レビューの後の変更ならサイクルの規則に従う）、属さないものは消さずにオーナーに確かめる（例外 X3）。未追跡ファイルの扱いは次の確認による。
 
-**その後、フラグ作成の前に、最後のサイクルで未追跡だったファイルが変更に入っていないことを確かめる（MUST）**: `npx @crearize/ai-dev-helm quality-context --check-untracked --cycle <最後のサイクル> --out <scratchpad>/quality-check`（基準 ref は 4-0 と同じ）。この後にコミットを足したら、この確認をやり直す。
+**その後、フラグ作成の前に、資料（`meta.json`）を作った最後のサイクルで未追跡だったファイルが変更に入っていないことを確かめる（MUST）**: `npx @crearize/ai-dev-helm quality-context --check-untracked --cycle <そのサイクル> --out <scratchpad>/quality-check`（基準 ref は 4-0 と同じ）。この後にコミットを足したら、この確認をやり直す。
 
 **最初の push の前にも同じ確認をする（MUST）**: Step 5 のコミットの後、push・PR 作成より前（development-policy §1.0「承認後の進め方」7 の (A) 差異あり・(B) は push がフラグより前に来る）。push するのは最後の行が `untracked-check: OK` のときだけ。NG の扱いは下と同じ（push 前なので、外す手順が使える）。フラグの前の確認はそのまま行う。
 
