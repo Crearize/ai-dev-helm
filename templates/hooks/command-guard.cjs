@@ -545,7 +545,7 @@ const plainNpmrc = (at) => {
   const text = /[/\\]\.npmrc$/i.test(at) ? smallText(at, 64 * 1024) : null;
   return text !== null && !/_auth|_password|token|username|cert|key|secret|:\/\/[^/\s]*@|\$\{/i.test(text);
 };
-const SENSITIVE_NAME = /pass|pwd|psw|phrase|pw(?![a-z])|pin(?![a-z])|otp|cvv|code|seed|login|licen[cs]e|key|secret|token|auth|cred|private|salt|dsn|sign|cert|cookie|session|webhook|connection/i;
+const SENSITIVE_NAME = /pass|pwd|psw|phrase|pw|pin(?!g)|otp|mfa|cvv|cvc|csc|code|user|seed|login|licen[cs]e|key|secret|token|auth|cred|private|salt|dsn|sign|cert|cookie|session|webhook|connection/i;
 // 秘密の呼び名は数え切れないので、名前が設定と分かるものか、値が決まった形のものだけを認める。
 const SETTING_NAME = /(?:^|_)(?:NAME|PROJECT|HOST|PORTS?|MODE|ENV|DIR|PATH|LEVEL|REGION|VERSION|TAG|IMAGE|TZ|LANG|LOCALE|PROFILE)$/i;
 const PLAIN_VALUE = /^\s*(["']?)(?:\d{1,5}|true|false|yes|no|on|off|(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d{1,5})?)?\1\s*$/i;
@@ -581,8 +581,8 @@ function harmlessSearch(name, rest, locate) {
   try { finds = new RegExp(pattern.replace(/\\\|/g, '|').replace(/\^/g, '.?'), 'i'); } catch { return false; } // ^ は、行頭の印のことも、ただの文字のこともある
   const hits = [];
   for (const file of files) {
-    const { at, partial, loose } = locate(file);
-    if (!at || partial || loose || !/[/\\]\.env(?:\.[\w.-]+)?$/i.test(at)) return false;
+    const { at, partial, loose, unmoved } = locate(file);
+    if (!at || partial || loose || unmoved || !/[/\\]\.env(?:\.[\w.-]+)?$/i.test(at)) return false;
     if (!lookAt(at).exists) continue;
     const text = smallText(at, 1024 * 1024);
     if (text === null) return false;
@@ -607,14 +607,17 @@ function detect(command, ev, { session, docker = runDocker }) {
   let before = null; // cd - で戻る場所
   // Codex は、コマンドごとの作業場所の指定をフックに渡さない。絶対パスの cd があるまで、相対パスの行き先は決まらない。
   let sure = agentOf(ev) !== 'codex';
+  // dir に本当にいるか。失敗した cd の後ろは、&& でつながない限り元の場所で動く。
+  let firm = true;
+  let moved = false;
   const started = new Set(); // 同じコマンドで package.json を作った場所
   let filled = []; // && だけでつないだ前の文が、リポジトリやフォルダの写しを作る場所。{ at, from: 写しの元 }
   /** 中で変えた場所と変数が、外に残らないもの。 */
   const scoped = (run) => {
-    const keep = [dir, dirs, before, sure, vars];
+    const keep = [dir, dirs, before, sure, vars, firm, moved];
     [dirs, vars] = [[...dirs], { ...vars }];
     run();
-    [dir, dirs, before, sure, vars] = keep;
+    [dir, dirs, before, sure, vars, firm, moved] = keep;
   };
   const add = (rule, detail, fact, stop) => hits.push({ rule, detail: String(detail), ...(fact ? { fact } : {}), ...(stop ? { stop } : {}) });
 
@@ -634,18 +637,18 @@ function detect(command, ev, { session, docker = runDocker }) {
     }
     return t.replace(/^~(?=[/\\]|$)/, HOME);
   };
-  /** 決まっている手前のフォルダまで（変数や * が残るとき）。{ at: 絶対パス | null, partial, loose: 今いる場所しだい } */
+  /** 決まっている手前のフォルダまで（変数や * が残るとき）。{ at: 絶対パス | null, partial, loose: 今いる場所しだい, unmoved: 前の cd が失敗していれば、別の場所 } */
   const locate = (word) => {
     const t = expand(word);
     const cut = t.search(/[*?[]|\$|`|%[A-Za-z_]+%|\{\w+\.\.\w+/);
     const fixed = cut < 0 ? t : t.slice(0, cut).replace(/[^/\\]*$/, '');
-    // 今いる場所の一部。無いフォルダへの cd は失敗し、後ろの文は元の場所で動く。後ろで上のフォルダに戻る形は、どこにもなり得る。
-    if (!fixed && /^[\w.-]*[*?[]/.test(t)) return { at: dir && sure && lookAt(dir).exists && !/[/\\]\.\.(?:[/\\]|$)/.test(t) ? native(dir) : null, partial: true };
+    // 今いる場所の一部。上のフォルダに戻る形（.*/ が ../ に当たるシェルもある）は、どこにもなり得る。
+    if (!fixed && /^[\w.-]*[*?[]/.test(t)) return { at: dir && sure && firm && lookAt(dir).dir && !/[/\\]\.\.(?:[/\\]|$)|^\.[^/\\]*[*?[][^/\\]*[/\\]/.test(t) ? native(dir) : null, partial: true };
     if (!fixed || (cut >= 0 && /^[/\\]$/.test(fixed))) return { at: null, partial: true };
     // .. は先に畳む。Linux・macOS は、無いフォルダをはさむ .. を「無い」と答える。
     const absolute = path.isAbsolute(native(fixed));
     const at = absolute ? path.normalize(native(fixed)) : dir && path.join(native(dir), native(fixed));
-    return { at: at || null, partial: cut >= 0, loose: !absolute && !sure };
+    return { at: at || null, partial: cut >= 0, loose: !absolute && !sure, unmoved: !absolute && !firm };
   };
 
   const write = (word) => {
@@ -697,9 +700,10 @@ function detect(command, ev, { session, docker = runDocker }) {
     filled = [];
     list.forEach((part, index) => {
       if (part.before !== '&&') filled = [];
-      if (part.group === '(') return void groups.push([dir, [...dirs], before, sure, { ...vars }]);
+      if (index && part.before !== '&&' && moved) firm = false;
+      if (part.group === '(') return void groups.push([dir, [...dirs], before, sure, { ...vars }, firm, moved]);
       if (part.group === ')') {
-        if (groups.length) [dir, dirs, before, sure, vars] = groups.pop();
+        if (groups.length) [dir, dirs, before, sure, vars, firm, moved] = groups.pop();
         return;
       }
       const shown = !captured && part.after !== '|' && /^(?:echo|printf|write-(?:output|host))\b/i.test(part.text) && !/>/.test(part.text);
@@ -751,18 +755,20 @@ function detect(command, ev, { session, docker = runDocker }) {
 
       if (['cd', 'set-location', 'pushd', 'push-location', 'sl', 'chdir'].includes(name)) {
         if (rest[0] === '-') {
-          [dir, before] = [before, dir];
+          [dir, before, firm, moved] = [before, dir, false, true];
           return;
         }
         if (/^push/.test(name)) dirs.push(dir);
         const to = plain.find((a) => !/^\/d$/i.test(a));
-        const { at, partial, loose } = to ? locate(to) : { at: HOME };
+        const { at, partial, loose, unmoved } = to ? locate(to) : { at: HOME };
+        // || と | の後ろの cd は、動かないことや、そこだけのことがある。
+        [firm, moved] = [!unmoved && !/^\|/.test(part.before), true];
         [before, dir] = [dir, partial ? null : at];
         if (dir && !loose) sure = true;
         return;
       }
       if (name === 'popd' || name === 'pop-location') {
-        [before, dir] = [dir, dirs.length ? dirs.pop() : null];
+        [before, dir, firm, moved] = [dir, dirs.length ? dirs.pop() : null, false, true];
         return;
       }
       for (const out of outs) {
@@ -900,9 +906,9 @@ function detect(command, ev, { session, docker = runDocker }) {
       const pattern = PATTERN_FIRST.has(name) && !flag(name === 'select-string' ? /^-(?:literal)?path$/i : /^-\w*[ef]$|^--(?:regexp|file|expression|from-file)/);
       const files = plain.slice(pattern ? 1 : 0).filter((a) => SECRET_FILE.test(expand(a)));
       const secret = files.filter((a) => {
-        const { at, partial, loose } = locate(a);
+        const { at, partial, loose, unmoved } = locate(a);
         if (!at || partial) return true;
-        return lookAt(at).exists && (loose || !plainNpmrc(at));
+        return lookAt(at).exists && (loose || unmoved || !plainNpmrc(at));
       });
       if (!secret.length || harmlessSearch(name, rest, locate)) return;
       // その場の書き換えは、画面に出さない。
