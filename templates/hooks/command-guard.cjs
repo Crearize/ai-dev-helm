@@ -312,7 +312,8 @@ const rootOf = (dir) => {
   }
   return roots.get(dir);
 };
-const regenerable = (p) => REGENERABLE.some((name) => `/${slash(p)}/`.includes(`/${name}/`));
+// 接頭辞で見るのは、フォルダ（後ろに / が続く語）だけ。
+const regenerable = (p) => REGENERABLE.some((name) => `/${slash(p)}/`.includes(`/${name}/`)) || slash(p).split('/').slice(0, -1).some(REGENERABLE.prefixed);
 
 /** 今いる作業ツリーの中の、git から戻せるものか、作り直せるもの。 */
 function recoverable(p, cwd) {
@@ -327,7 +328,7 @@ function recoverable(p, cwd) {
   if (status === null) return false;
   const entries = status.split('\0').filter(Boolean);
   if (!entries.length) return Boolean(git(top, ['--literal-pathspecs', 'ls-files', '-z', '--', native(p)]));
-  return entries.every((entry) => entry.startsWith('!! ') && regenerable(entry.slice(3).replace(/\/$/, '')));
+  return entries.every((entry) => entry.startsWith('!! ') && regenerable(entry.slice(3)));
 }
 
 // ---------- この作業（会話）が作ったものか ----------
