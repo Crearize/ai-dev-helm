@@ -3,7 +3,7 @@
 
 const yargs = require('yargs/yargs');
 const { hideBin } = require('yargs/helpers');
-const { printHeader } = require('../lib/utils');
+const { printHeader, readJsonFile } = require('../lib/utils');
 
 // H-10: locate the review-budget script installed in the project (config key, then .claude, then .codex).
 function findProjectReviewBudget(cwd) {
@@ -11,7 +11,7 @@ function findProjectReviewBudget(cwd) {
   const path = require('node:path');
   const candidates = [];
   try {
-    const config = JSON.parse(fs.readFileSync(path.join(cwd, '.ai-dev-helm.json'), 'utf8'));
+    const config = readJsonFile(path.join(cwd, '.ai-dev-helm.json'));
     if (typeof config.reviewBudgetScript === 'string' && config.reviewBudgetScript) candidates.push(path.resolve(cwd, config.reviewBudgetScript));
   } catch { /* no config */ }
   candidates.push(path.join(cwd, '.claude', 'hooks', 'review-budget.cjs'), path.join(cwd, '.codex', 'hooks', 'review-budget.cjs'));
