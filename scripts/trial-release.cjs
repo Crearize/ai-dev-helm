@@ -110,15 +110,20 @@ function leftovers(cli, product) {
   const seconds = Math.round((Date.now() - started) / 1000);
   let list;
   try { list = JSON.parse(result.stdout); } catch { return { failed: true, text: `exit ${result.status}, no list: ${tail(result.text, 2)}` }; }
+  return { failed: result.status === 2, text: `${seconds} s; ${summary(list)}` };
+}
+
+/** How many would go, and why the others of this product stay. What is not merged, or nobody's, is left out: no release may take it. */
+function summary({ items }) {
+  const own = items.filter(({ kind }) => ['worktree', 'branch', 'temp'].includes(kind));
   const counts = {};
-  const walk = (value) => {
-    if (Array.isArray(value)) return value.forEach(walk);
-    if (!value || typeof value !== 'object') return undefined;
-    for (const reason of [].concat(value.reason || [], value.reasons || [])) if (typeof reason === 'string') counts[reason.replace(/[:：].*$/s, '').slice(0, 60)] = (counts[reason.replace(/[:：].*$/s, '').slice(0, 60)] || 0) + 1;
-    return Object.values(value).forEach(walk);
-  };
-  walk(list);
-  return { failed: result.status === 2, text: `${seconds} s; ${Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([reason, n]) => `${reason} ${n}`).join(' / ') || 'nothing kept'}` };
+  for (const { kind, result, why } of own) {
+    if (result === 'remove' || /^(?:統合していない|まだコミットの無い枝|持ち主が分からない|ほかのリポジトリのもの)/.test(why)) continue;
+    const reason = `${kind} ${why.replace(/[:：（].*$/s, '').slice(0, 60)}`;
+    counts[reason] = (counts[reason] || 0) + 1;
+  }
+  const kept = Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([reason, n]) => `${reason} ${n}`);
+  return `${own.filter(({ result }) => result === 'remove').length} would go; kept: ${kept.join(' / ') || 'none'}`;
 }
 
 function previousPackage(version, work) {
@@ -253,4 +258,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((error) => { console.error(error.message); process.exitCode = 2; });
-module.exports = { VERSION, linesOf, lostLines, documentCommands, parseArgs };
+module.exports = { VERSION, summary, linesOf, lostLines, documentCommands, parseArgs };
