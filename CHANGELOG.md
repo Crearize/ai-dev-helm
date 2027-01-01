@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.11.1](https://github.com/Crearize/ai-dev-helm/compare/v3.11.0...v3.11.1) (2027-01-01)
+
+
+### test
+
+* **release:** 公開の前に、導入先の写しで新しい版を試す道具を足す ([#279](https://github.com/Crearize/ai-dev-helm/issues/279)) ([#285](https://github.com/Crearize/ai-dev-helm/issues/285)) ([f2bf9b4](https://github.com/Crearize/ai-dev-helm/commit/f2bf9b477330bbf8f643a718d6ab1242cd7b259b))
+
+
+### Added
+
+* **review-budget:** 同じ枝での 2 回目の品質チェックを、全員のレビューから始められるようにする ([#279](https://github.com/Crearize/ai-dev-helm/issues/279)) ([#281](https://github.com/Crearize/ai-dev-helm/issues/281)) ([cf743cf](https://github.com/Crearize/ai-dev-helm/commit/cf743cf64ab15fdb3fb99a071af63e51d147fa6c))
+
+
+### Fixed
+
+* **hooks:** 検査の止め過ぎと見落としを直す ([#279](https://github.com/Crearize/ai-dev-helm/issues/279)) ([#282](https://github.com/Crearize/ai-dev-helm/issues/282)) ([6447dd6](https://github.com/Crearize/ai-dev-helm/commit/6447dd6eb5cb915ad7a5e32ae8fb936e17d9e1e7))
+* **leftovers:** 終わった作業の片付けが、統合済みのフォルダを残すのを直す ([#279](https://github.com/Crearize/ai-dev-helm/issues/279)) ([#280](https://github.com/Crearize/ai-dev-helm/issues/280)) ([d97f9fd](https://github.com/Crearize/ai-dev-helm/commit/d97f9fd5eea19d0cb1939c507082d2def3dce534))
+* **upgrade:** 途中で止まった更新を流し直せるようにし、製品の設定のコメントと文字を失わない ([#279](https://github.com/Crearize/ai-dev-helm/issues/279)) ([#284](https://github.com/Crearize/ai-dev-helm/issues/284)) ([d000b3c](https://github.com/Crearize/ai-dev-helm/commit/d000b3ca3d3ad874b357a8554bcd9de462e8b679))
+
 ## [3.11.0](https://github.com/Crearize/ai-dev-helm/compare/v3.10.0...v3.11.0) (2026-12-31)
 
 
