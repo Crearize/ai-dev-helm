@@ -34,6 +34,8 @@ const OWN_FILE_RE = /^(?:\d{4}-\d{2}-\d{2}\.jsonl|[0-9a-f]{32}\.json)$/;
 // 作り直せるフォルダ（正本。lib/leftovers もこれを使う）。閉じた一覧で、ほかは「聞く」に入る。
 const REGENERABLE = ['node_modules', 'dist', 'build', 'out', 'target', 'coverage', '.next', '.nuxt', '.turbo', '.gradle',
   '.vite', '.cache', '__pycache__', '.pytest_cache', '.stryker-tmp', 'reports/mutation', 'playwright-report', 'test-results'];
+// 後ろに名前の付いた、テストの出力（`test-results-a11y` など）。一覧は、名前の完全一致のまま。
+REGENERABLE.prefixed = (name) => name.startsWith('test-results-');
 const WORKTREE_LABEL = 'ai-dev-helm.worktree';
 
 // 直し方が決まっている形。
