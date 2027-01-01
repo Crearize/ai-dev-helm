@@ -3,7 +3,7 @@
 
 const yargs = require('yargs/yargs');
 const { hideBin } = require('yargs/helpers');
-const { printHeader } = require('../lib/utils');
+const { printHeader, readJsonFile } = require('../lib/utils');
 
 // H-10: locate the review-budget script installed in the project (config key, then .claude, then .codex).
 function findProjectReviewBudget(cwd) {
@@ -11,7 +11,7 @@ function findProjectReviewBudget(cwd) {
   const path = require('node:path');
   const candidates = [];
   try {
-    const config = JSON.parse(fs.readFileSync(path.join(cwd, '.ai-dev-helm.json'), 'utf8'));
+    const config = readJsonFile(path.join(cwd, '.ai-dev-helm.json'));
     if (typeof config.reviewBudgetScript === 'string' && config.reviewBudgetScript) candidates.push(path.resolve(cwd, config.reviewBudgetScript));
   } catch { /* no config */ }
   candidates.push(path.join(cwd, '.claude', 'hooks', 'review-budget.cjs'), path.join(cwd, '.codex', 'hooks', 'review-budget.cjs'));
@@ -398,7 +398,7 @@ yargs(hideBin(process.argv))
       .option('verify', { type: 'boolean', default: false, describe: 'Only classify the install (up to date / merged / pending / declared out / not installed)' })
       .option('record', { type: 'string', describe: 'Also write the record (Markdown) to this file' })
       .option('base-dir', { type: 'string', describe: 'An unpacked package of the release the manifest records (offline)' })
-      .option('resolve', { type: 'string', array: true, describe: 'Mark pending paths (or CLAUDE.md#harness) resolved after merging their .ai-dev-helm-new; several at once (all are checked before anything is written)' })
+      .option('resolve', { type: 'string', array: true, describe: 'Mark pending paths (or CLAUDE.md#harness) resolved after merging their .ai-dev-helm-new, or record an edit of the product that --verify reports as missing; several at once (all are checked before anything is written)' })
       .option('clean-leftovers', { type: 'boolean', default: false, describe: 'Also remove the leftovers of finished work that the closing list calls removable (as `leftovers --clean`)' })
       .option('project-name', { type: 'string', describe: 'Override the recorded project name' })
       .option('tools', { type: 'string', describe: 'Override the recorded tools (comma-separated)' })
@@ -542,9 +542,9 @@ yargs(hideBin(process.argv))
   )
   .command(
     'review-budget <action>',
-    'Reserve, extend, retake or inspect review-only round budgets (shared by Claude Code and Codex)',
+    'Reserve, extend, retake, recheck or inspect review-only round budgets (shared by Claude Code and Codex)',
     (yargs) => yargs
-      .positional('action', { choices: ['begin', 'status', 'extend', 'retake'], type: 'string' })
+      .positional('action', { choices: ['begin', 'status', 'extend', 'retake', 'recheck'], type: 'string' })
       .option('phase', { choices: ['requirements', 'design', 'plan', 'quality', 'production', 'mutation'], type: 'string' })
       .option('roles', { type: 'string', describe: 'Comma-separated review roster' })
       .option('limit', { type: 'number', describe: 'Lower review ceiling (1-5 for quality and production, 1-3 otherwise); cannot raise an existing ceiling' })
@@ -570,8 +570,8 @@ yargs(hideBin(process.argv))
         const script = findProjectReviewBudget(process.cwd());
         if (script) {
           // A project hook from 3.2.x has no extend; it would read stdin as a hook event instead of failing.
-          // ...and one before 3.7.2 has no retake, nor extend --full.
-          const needs = { extend: fullAt >= 0 ? /FULL_ROUND_PHASES/ : /function extendLimit/, retake: /function retakeRound/ }[argv.action];
+          // ...and one before 3.7.2 has no retake, nor extend --full; one before 3.11.1 no recheck.
+          const needs = { extend: fullAt >= 0 ? /FULL_ROUND_PHASES/ : /function extendLimit/, retake: /function retakeRound/, recheck: /function recheckRound/ }[argv.action];
           if (needs && !needs.test(require('node:fs').readFileSync(script, 'utf8'))) {
             console.error(`Error: the project review-budget hook is older and does not support ${argv.action}${argv.action === 'extend' && fullAt >= 0 ? ' --full' : ''}; run harness-upgrade to update it.`);
             process.exitCode = 1;
@@ -583,7 +583,8 @@ yargs(hideBin(process.argv))
         }
         console.error('Warning: no project review-budget script found (.ai-dev-helm.json reviewBudgetScript, .claude/hooks, .codex/hooks); using the bundled one.');
         const budget = require('../templates/hooks/review-budget.cjs');
-        console.log(JSON.stringify(budget.runCommand(words), null, 2));
+        const result = budget.runCommand(words);
+        console.log(result.recorded === false ? `Not recorded: ${result.reason}` : JSON.stringify(result, null, 2)); // as the hook's own main()
       } catch (error) {
         console.error(`Error: ${error.message}`);
         process.exitCode = 1;
