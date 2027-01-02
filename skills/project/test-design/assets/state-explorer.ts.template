@@ -1,0 +1,153 @@
+// 実装の全探索テストの探索器（ai-dev-helm 3.12.0 のひな形の写し。この製品の持ち物で、upgrade は書き換えない）
+//
+// 本番の関数を step から呼び、できる操作の全部の順序を、始まりの状態から幅優先でたどる。決まりが破れたら、そこまでの
+// 最短の操作の列を付けて例外にする。打ち切り・届かない状態・破れない決まりも失敗にする（合格に見せない）。
+// 使い方: test-design スキルの references/exhaustive-tests.md
+
+export type Broken<S, A> = {
+  name: string;
+  /** この壊し方で破れるはずの決まり */
+  breaks: string[];
+  initial?: S[];
+  actions?: (state: S) => A[];
+  step?: (state: S, action: A) => S;
+};
+
+export type Exploration<S, A> = {
+  initial: S[];
+  /** その状態でできる操作の全部 */
+  actions: (state: S) => A[];
+  /** 本番の関数を呼び、次の状態を返す。断られた操作は、元の状態を返す */
+  step: (state: S, action: A) => S;
+  /** どの状態でも成り立つ決まり */
+  rules?: Record<string, (state: S) => boolean>;
+  /** 1 回の操作の前と後で成り立つ決まり */
+  stepRules?: Record<string, (before: S, action: A, after: S) => boolean>;
+  /** 届くはずの状態。1 つも届かなければ、試験が空振りしている */
+  reach: Record<string, (state: S) => boolean>;
+  /** わざと壊した動き。どの決まりも、どれかの breaks に入れる */
+  broken: Broken<S, A>[];
+  /** 状態に Map・Set・Date などがあるとき、違う状態が違う文字列になるように書く */
+  key?: (state: S) => string;
+  maxStates?: number;
+  /** わざと壊した動きの分も合わせた時間。テストの道具の時間切れ（多くは 5 秒）より短くする */
+  timeLimitMs?: number;
+};
+
+type Design<S, A> = Pick<Exploration<S, A>, 'initial' | 'actions' | 'step'>;
+type Found = { violations: Map<string, string>; reached: Set<string>; states: number; transitions: number; limit: string };
+
+/** キーの順をそろえた JSON。JSON で消える値・変わる値は、違う状態が同じに見えるので断る。 */
+function canonical(value: unknown, at: string): string {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return JSON.stringify(value);
+  if (typeof value === 'number' && Number.isFinite(value)) return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${Array.from(value, (item, i) => canonical(item, `${at}[${i}]`)).join(',')}]`;
+  if (typeof value === 'object') {
+    const proto: unknown = Object.getPrototypeOf(value);
+    if ((proto === Object.prototype || proto === null) && Object.getOwnPropertySymbols(value).length === 0) {
+      const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1));
+      return `{${entries.map(([name, item]) => `${JSON.stringify(name)}:${canonical(item, `${at}.${name}`)}`).join(',')}}`;
+    }
+  }
+  throw new Error(`${at} に JSON で表せない値があります（${String(value)}）。key を書くか、JSON で表せる値に直してください`);
+}
+
+const show = (value: unknown): string => {
+  if (typeof value === 'string') return value;
+  try {
+    return canonical(value, '操作');
+  } catch {
+    return String(value);
+  }
+};
+
+function judge(name: string, answer: unknown): boolean {
+  if (typeof answer !== 'boolean') throw new Error(`「${name}」は true か false を返してください（返った値: ${String(answer)}）`);
+  return answer;
+}
+
+function search<S, A>(spec: Exploration<S, A>, design: Design<S, A>, deadline: number, targets?: string[]): Found {
+  const keyOf = spec.key ?? ((state: S) => canonical(state, '状態'));
+  const rules = Object.entries(spec.rules ?? {});
+  const stepRules = Object.entries(spec.stepRules ?? {});
+  const maxStates = spec.maxStates ?? 50_000;
+  const queue: { state: S; key: string; from: number; action: string }[] = [];
+  const seen = new Set<string>();
+  const found: Found = { violations: new Map(), reached: new Set(), states: 0, transitions: 0, limit: '' };
+
+  const steps = (index: number, last?: string): string => {
+    const list = last === undefined ? [] : [last];
+    for (let at = queue[index]; at && at.from >= 0; at = queue[at.from]) list.unshift(at.action);
+    return list.length ? list.map((step, i) => `    ${i + 1}. ${step}`).join('\n') : '    （始まりの状態）';
+  };
+  const violate = (name: string, index: number, state: string, last?: string) => {
+    if (!found.violations.has(name)) found.violations.set(name, `${steps(index, last)}\n    状態: ${state}`);
+  };
+  const visit = (state: S, from: number, action: string): string => {
+    const key = keyOf(state);
+    if (seen.has(key)) return key;
+    seen.add(key);
+    queue.push({ state, key, from, action });
+    for (const [name, rule] of rules) if (!judge(name, rule(state))) violate(name, queue.length - 1, key);
+    for (const [name, wanted] of Object.entries(spec.reach)) if (judge(name, wanted(state))) found.reached.add(name);
+    return key;
+  };
+
+  for (const state of design.initial) visit(state, -1, '');
+  for (let index = 0; index < queue.length; index += 1) {
+    if (targets?.every((name) => found.violations.has(name))) break;
+    if (queue.length > maxStates) found.limit = `${maxStates} 状態`;
+    else if (Date.now() > deadline) found.limit = '時間の上限';
+    const node = queue[index];
+    if (found.limit || !node) break;
+    for (const action of design.actions(node.state)) {
+      const label = show(action);
+      let after: S;
+      try {
+        after = design.step(node.state, action);
+      } catch (error) {
+        throw new Error(`step の中で例外が起きました: ${String(error)}\n${steps(index, label)}`, { cause: error });
+      }
+      if (keyOf(node.state) !== node.key) throw new Error(`step が、渡された状態を書き換えました。写しを変えて返してください\n${steps(index, label)}`);
+      found.transitions += 1;
+      const key = visit(after, index, label);
+      for (const [name, rule] of stepRules) if (!judge(name, rule(node.state, action, after))) violate(name, index, key, label);
+    }
+  }
+  found.states = queue.length;
+  return found;
+}
+
+/** 全部の状態をたどる。1 つでも問題があれば、理由と最短の操作の列を付けた例外にする。 */
+export function exploreAll<S, A>(spec: Exploration<S, A>): { states: number; transitions: number } {
+  const names = [...Object.keys(spec.rules ?? {}), ...Object.keys(spec.stepRules ?? {})];
+  const problems: string[] = [];
+  if (!spec.initial.length) problems.push('始まりの状態（initial）がありません');
+  if (!names.length) problems.push('決まり（rules・stepRules）がありません');
+  if (new Set(names).size !== names.length) problems.push('決まりの名前が重なっています');
+  if (!Object.keys(spec.reach).length) problems.push('届くはずの状態（reach）がありません');
+  if (!spec.broken.length) problems.push('わざと壊した動き（broken）がありません');
+  for (const { name, breaks } of spec.broken) {
+    if (!breaks.length) problems.push(`broken「${name}」の breaks が空です`);
+    for (const rule of breaks) if (!names.includes(rule)) problems.push(`broken「${name}」の breaks に、無い決まりがあります: ${rule}`);
+  }
+  for (const rule of names) if (!spec.broken.some((item) => item.breaks.includes(rule))) problems.push(`どの broken の breaks にも入っていない決まりがあります: ${rule}`);
+  if (problems.length) throw new Error(`全探索テストの書き方の誤り:\n- ${problems.join('\n- ')}`);
+
+  const deadline = Date.now() + (spec.timeLimitMs ?? 4000);
+  const main = search(spec, spec, deadline);
+  for (const [name, steps] of main.violations) problems.push(`決まりが破れました: ${name}\n${steps}`);
+  if (main.limit) problems.push(`${main.limit}で打ち切りました。全部は調べていません（${main.states} 状態まで）`);
+  else for (const name of Object.keys(spec.reach)) if (!main.reached.has(name)) problems.push(`届くはずの状態に届きません: ${name}`);
+  if (!problems.length) {
+    for (const item of spec.broken) {
+      const run = search(spec, { initial: item.initial ?? spec.initial, actions: item.actions ?? spec.actions, step: item.step ?? spec.step }, deadline, item.breaks);
+      for (const rule of item.breaks) {
+        if (run.violations.has(rule)) continue;
+        problems.push(run.limit ? `broken「${item.name}」を${run.limit}で打ち切り、「${rule}」が破れるか分かりません` : `broken「${item.name}」で「${rule}」が破れません。決まりが効いていません`);
+      }
+    }
+  }
+  if (problems.length) throw new Error(`全探索テストの失敗（${main.states} 状態・${main.transitions} 手）:\n- ${problems.join('\n- ')}`);
+  return { states: main.states, transitions: main.transitions };
+}
