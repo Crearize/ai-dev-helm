@@ -16,7 +16,7 @@
 git diff --name-only origin/main...HEAD
 ```
 
-`origin/main` が無いクローンでは、ベース ref を `documents/development/quality-policy.md` §2「差分スコープの定義」の探索順で解決する（Step 1・Step 5 のミューテーションも同じ ref を用いる）。
+`origin/main` は例。比べる相手は `documents/development/quality-policy.md` §2「基準 ref」 で決める（既定の枝が main でない製品では `origin/<その枝>`。Step 1・Step 5 のミューテーションも同じ ref を用いる）。
 
 得られた変更ファイル一覧から、以下の **いずれか** に該当するなら `feature-documentation` スキルが完了している必要がある：
 
@@ -42,7 +42,7 @@ git diff --name-only origin/main...HEAD
 既存の `.quality-check-passed` / `.quality-check-report.json` の削除（レポートの初期化）は **Step 0 の冒頭で既に完了している**。本ステップ以降の記録は、その新規レポートへの追記マージである。
 
 ```bash
-git diff --name-only origin/main...HEAD
+git diff --name-only origin/main...HEAD   # origin/main は例。Step 0 と同じ基準 ref を使う
 ```
 
 Step 0 で取得済みの変更ファイル一覧を再利用してよい（同一コマンド）。

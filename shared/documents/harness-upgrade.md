@@ -91,7 +91,7 @@ hook の写しの書き換え・登録の重複や欠け・Codex の gate の fa
 | `gate.denyCommands` | フラグ・ゲート語によらず hook が拒否するコマンドの形（`[{ "all": ["<正規表現>", …], "reason": "…" }]`）。例: クラウドのホスティングの環境変数の API の全置換（`PUT /env-vars`）の拒否。形・上限・例の全文は `quality-check`「hook の完全な契約」の「拒否するコマンドの宣言」。3.7.1 |
 | `gate.controlPlane` / `gate.exemptDocs` / `gate.harness` | ゲート制御面・ハーネスのみの免除（文書だけ）・スピードモードのハーネスの分類に足すパスの glob の配列。hook が判定するリポジトリの `.ai-dev-helm.json` から読み、読めない・コミットしていない変更があるときはゲート対象のコマンドを block する（`quality-check`「hook の完全な契約」の「導入先の拡張点」）。`.ai-dev-helm.json` 自体はゲート制御面 |
 | `settings.enabledPlugins` | `.claude/settings.json` の `enabledPlugins` に書くプラグインの有効・無効（例 `{ "superpowers@claude-plugins-official": false }`。書いたキーだけを入れ、ほかは残す） |
-| `workflow` | 運用の形。`remote: "none"`・`issues: "none"`（リモートなし・Issue なし。development-policy の当てはめが変わる）、`protectedBranches`（main・master のほかに守るブランチ。force push と削除の拒否が deny と Codex の rules に入り、3.7.1 から hook も main と同じくゲート対象にする — main を通った内容だけの反映はフラグ無しで通る。`quality-check`「hook の完全な契約」の「宣言した保護ブランチ」） |
+| `workflow` | 運用の形。`remote: "none"`・`issues: "none"`（リモートなし・Issue なし。development-policy の当てはめが変わる）、`protectedBranches`（main・master のほかに守るブランチ。force push と削除の拒否が deny と Codex の rules に入り、3.7.1 から hook も main と同じくゲート対象にする — main を通った内容だけの反映はフラグ無しで通る。普段の PR の行き先（リポジトリの既定の枝）が main でない製品は、その枝をここに書くと、hook と差分の基準がその枝を main と同じに扱う（3.12.0）。`quality-check`「hook の完全な契約」の「宣言した保護ブランチ」） |
 | `apps` | アプリの置き場所（`{ "frontend": "apps/web", "backend": "api" }`）。Cursor の `.mdc` の globs をここから作る（既定は `frontend`・`backend`）。宣言の理由は `reason`（文字列、任意）に書ける |
 
 宣言には理由が必須です。ハーネスの規則を持つファイル（スキルの本体と references、hook、ルート規則、配布文書の本文など、既定の seed 以外の配布物）は `owned` にも `seed` にもできません（`upgrade` が拒否する）。ルート規則（`CLAUDE.md`・`AGENTS.md`・`.cursorrules`）と専用のマージのファイル（`.claude/settings.json`・`.codex/hooks.json`・`.cursor/hooks.json`・`.codex/config.toml`・`.codex/agents/`・`.gitignore`）は、`exclude` にもできません（ルート規則は管理ブロックの中だけをマージし、外の製品の節には触れないため（3.7.2 から読み替え（`skillTargets`・`reviewBudgetScript`）も当てない）。専用のマージは導入先のキーを残すため）。`skillTargets` と `pending` のパスは導入先の中の相対パスに限ります（`..`・絶対パス・`.git` は拒否する）。導入先の製品の内容は、補足ファイル `documents/development/project/<スキル名>.md` に置きます。配布文書（`documents/development/` の `.md`。スキルの中は補足ファイルを使う）の中に導入先の節を残すときは、`<!-- ai-dev-helm:local:start -->` 〜 `<!-- ai-dev-helm:local:end -->` で囲みます。`upgrade` は区切りの中を三者マージの前に取り出し、マージの後に同じ場所（同じ見出しの節の中で、直前の行と同じ行の同じ番目の後。その行が消えていれば節の末尾、その場所がコードブロックの中になっていれば節の末尾で記録に出る、見出しも消えていればファイルの末尾で記録に出る）へ戻します。照合（`--verify`）は区切りの中を除いて比べます。
@@ -133,7 +133,23 @@ JSON を導入先の外へ保存します。診断はファイルを読み、raw
 
 `init` の後、設計の検査を受けていない、今ある機能をすべて、`formal-verification` スキルの「既存機能の一巡」で一度だけ調べます。**一巡が終わるまでを、導入の作業とします。** お金・数量、権限、状態の変化と同時操作、AI に許す操作の決まりをすべて書き出し、今の作りで守られているかを調べて、`documents/development/formal-verification-ledger.md` に記録します。見つかった問題は、一巡の中では直さず 1 件ずつ Issue にします（Issue を使わない製品の記録先は `existing-features.md` §3）。その間も通常の開発は止めません。
 
-終わったかどうかは台帳から決まり、`upgrade` と `upgrade --verify` が、終わっていない間だけ `Design checks` の行で知らせます（終了コードは変えません）。機能がまだ 1 つも無い製品では、「対象」に「全体」、判定に「対象なし（調べた入口）」と書いた 1 行と、「洗い出し完了」で終わりにします。
+これは新しい導入の作業です。すでに導入している製品には、更新では求めません（行うかどうかと時期は、その製品が決める）。機能がまだ 1 つも無い製品では、「対象」に「全体」、判定に「対象なし（調べた入口）」と書いた 1 行と、「洗い出し完了」で終わりにします。
+
+## 3.12.0 への更新
+
+動きが変わる所:
+
+- **既定の枝が main でない製品**（`origin/HEAD` が develop などを指し、その枝を `workflow.protectedBranches` に宣言している製品）では、その枝を main と同じに扱う。その枝への push・取り込み・`gh pr merge` はその枝からの差分で判定し、`quality-context`・`lint` のコミット文の検査・変異テストの範囲も、既定でその枝と比べる（`quality-policy.md` §2「基準 ref」、`quality-check`「hook の完全な契約」の「既定の枝が main でない製品」）。main の製品は変わらない。
+- **実装の全探索テスト**のひな形（TypeScript・Java）が `test-design` に入る。設計の検査で `explore` を使った決まりを、本番の関数を全部の操作の順序で呼んで確かめる。製品のテストには、使うときに AI が写す。`upgrade` は製品のテストに何も足さない。今ある機能へ後から付けることは求めない。
+- **今ある機能の検査**は、新しい導入でだけ求める。`upgrade` の `Design checks` の知らせは無くなった。台帳があれば、そのまま残る。
+- **危ないコマンドの検査**が、移動に失敗したときに元の場所で消えるもの（`cd build; rm -rf src`）も見る。
+- **片付け**は、オーナーが一度許可した種類なら聞き直さない（`development-policy.md` §1.0 の 10）。
+
+更新のときに行うこと:
+
+1. 既定の枝が main でない製品は、その枝が `workflow.protectedBranches` にあるかと、`git symbolic-ref refs/remotes/origin/HEAD` がその枝を指すかを確かめる（無ければ `git remote set-head origin -a`）。製品の文書に「`--base origin/<その枝>` を付ける」「`MUTATION_BASE_REF` を指定する」という当てはめがあれば、外してよい。
+2. 製品が独自に持つ全探索の検査器は、本番の関数を呼ぶ自動テストなら、そのまま残す。ひな形に置き換えなくてよい。
+3. `.codex/hooks.json` が変わらなければ、フックの信頼のやり直しは要らない。変わったかは更新の差分で見る。
 
 ## 3.11.1 への更新
 
@@ -149,7 +165,7 @@ JSON を導入先の外へ保存します。診断はファイルを読み、raw
 
 更新のときに行うこと:
 
-1. 3.10.0 以降の更新で `.codex/config.toml` から消えた製品のコメントは、`git log -p -- .codex/config.toml` で探して戻す。
+1. 3.10.0 以降の更新で `.codex/config.toml` から消えた製品のコメントは、`git log -p -- .codex/config.toml` で探して戻す。戻すのは製品が書いたものだけで、ひな形の説明文は戻さない。
 2. 製品の文書に「`leftovers --clean` を使わない」という当てはめがあれば外す。
 3. `.codex/hooks.json` が変わらなければ、フックの信頼のやり直しは要らない。変わったかは更新の差分で見る。
 4. `.claude` と `.codex` の両方に hook がある製品は、両方を同じ版にする。
@@ -159,8 +175,8 @@ JSON を導入先の外へ保存します。診断はファイルを読み、raw
 
 ## 3.11.0 の更新
 
-1. 設計ゲートの最初に、守る決まりを機械で調べる段が入る（`formal-verification`）。動きが変わる設計はすべて対象で、スピード優先でも省かない。**作業中の設計は、次に設計レビューを予約するときから当てる。** 承認済みの設計は、やり直さない。その設計で作る機能は、実装の後に下の 2. の台帳へ足して調べる。
-2. すでに導入している製品も、「新しく導入したとき」の一巡を行う。対象は、更新した時点の機能すべて（導入の後に作ったものも、設計の検査は受けていない）。更新の PR には含めず、更新の後に別の作業として進める。
+1. 設計ゲートの最初に、守る決まりを機械で調べる段が入る（`formal-verification`）。動きが変わる設計はすべて対象で、スピード優先でも省かない。**作業中の設計は、次に設計レビューを予約するときから当てる。** 承認済みの設計は、やり直さない。
+2. 今ある機能の検査（「新しく導入したとき」の一巡）は、更新では求めない（3.12.0 で改めた）。行うかどうかと時期は、その製品が決める。
 3. Z3（約 41 MB）は、`prove`・`compatible` を初めて使うときに、利用者ごとのキャッシュに入る。製品の依存と lockfile は変わらない。CI で流す必要は無い（模型は設計のときだけ使い、git に入れない）。
 4. 製品が独自に持つ、設計や状態の全探索の検査は、守っている決まりを「設計の検査」と自動テストに移してから外す。先に外さない。
 5. 3.11.0 より前に残った一時フォルダには持ち主の記録が無く、`leftovers` は「持ち主の分からない一時フォルダ」として個数・容量・最も新しい日付を出すだけで、消さない。中身はハーネスが作った写しで、元の情報は失われない。更新のときに、AI がこの一覧をオーナーに示し、承認を受けてから、7 日以上動いていないものを名前を挙げて、OS の一時フォルダから 1 つずつ消す（名前・場所・最後の更新・容量は `leftovers --json` の `name`・`path`・`lastChange`・`bytes`。時間内に測り切れなかったものには `lastChange`・`bytes` が出ないので、消す前に自分で確かめる）。
