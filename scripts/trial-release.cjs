@@ -216,9 +216,12 @@ function tryOne(product, { work, previous, lint }) {
   }
   // 3
   const known = [linesOf(base), linesOf(ROOT)];
-  // The documents name a declared budget script where the package names its own.
+  // The documents name a declared budget script, and the folders of `skillTargets`, where the package names its own.
   const own = declaredHooks(manifest).declared['review-budget.cjs'];
-  const asReleased = (line) => (own ? ['.claude', '.codex', '.cursor'].map((dir) => line.replaceAll(own, `${dir}/hooks/review-budget.cjs`)) : []);
+  const asReleased = (line) => ['.claude', '.codex', '.cursor'].flatMap((dir) => {
+    const hooks = own ? line.replaceAll(own, `${dir}/hooks/review-budget.cjs`) : line;
+    return [hooks, ...Object.keys(manifest.skillTargets || {}).map((tree) => hooks.replace(/\.(?:claude|codex|cursor|agents)\/skills\/(?!project\/|superpowers\/)/g, `${dir}/skills/${tree}/`))];
+  });
   const lost = lostLines(copy, start, done, (line) => known.some((has) => has(line) || asReleased(line).some(has)));
   say(!lost.length, 'no line of the product is lost', lost.slice(0, 12).join('\n      '));
   // 2: a file that cannot be written stops the upgrade where it stands
