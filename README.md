@@ -85,7 +85,7 @@ npx @crearize/ai-dev-helm lint --checks secrets,import-exists --json
 ### 4. quality-check の共通コンテキスト生成（コーディネータ AI 向け）
 
 ```bash
-npx @crearize/ai-dev-helm quality-context --cycle 1 --out <scratchpad>/quality-check   # 基準 ref は origin/main（無ければ origin/master、リモート追跡の trunk が無いときだけローカルの main / master）
+npx @crearize/ai-dev-helm quality-context --cycle 1 --out <scratchpad>/quality-check   # 基準 ref は origin/main（既定の枝が main でない製品はその枝 — quality-policy §2。無ければ origin/master、リモート追跡の trunk が無いときだけローカルの main / master）
 npx @crearize/ai-dev-helm quality-context --cycle 2 --out <scratchpad>/quality-check
 ```
 
