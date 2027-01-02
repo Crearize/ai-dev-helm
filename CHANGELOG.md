@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.12.0](https://github.com/Crearize/ai-dev-helm/compare/v3.11.1...v3.12.0) (2027-01-02)
+
+
+### Added
+
+* 実装の全探索テストの仕組みを足し、既定の枝が main でない製品を main と同じに扱う ([#286](https://github.com/Crearize/ai-dev-helm/issues/286)) ([#287](https://github.com/Crearize/ai-dev-helm/issues/287)) ([17c30fe](https://github.com/Crearize/ai-dev-helm/commit/17c30fe538b12bcf37ae78b7a0792282dbf5834d))
+
 ## [3.11.1](https://github.com/Crearize/ai-dev-helm/compare/v3.11.0...v3.11.1) (2027-01-01)
 
 
