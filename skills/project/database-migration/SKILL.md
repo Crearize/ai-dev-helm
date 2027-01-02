@@ -28,7 +28,7 @@ description: DBマイグレーション作成時に使用。バージョン番�
 git fetch origin main
 ```
 
-（feature ブランチ上で `git pull origin main` を使わないこと — main がマージされて余分なマージコミットが生じ、quality-check や hook が使う `origin/main...HEAD` の差分基準がずれる。バージョン確認は `origin/main` の参照だけで足りる）
+（feature ブランチ上で `git pull origin main` を使わないこと — main がマージされて余分なマージコミットが生じ、quality-check や hook が使う `origin/main...HEAD` の差分基準がずれる。バージョン確認は `origin/main` の参照だけで足りる。既定の枝が main でない製品では、`main` をその枝に読み替える — `documents/development/quality-policy.md` §2「基準 ref」）
 
 ### Step 2: 最新バージョン番号を確認
 

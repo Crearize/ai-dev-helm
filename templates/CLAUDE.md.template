@@ -106,7 +106,7 @@ Use these files even where an external plugin has a skill of the same name (`sup
 | Starting work: branch, or integration without a remote | `.claude/skills/project/branch-workflow/SKILL.md` |
 | Before implementing any feature, behavior change or refactor (required) | `.claude/skills/superpowers/brainstorming/SKILL.md` |
 | A design is settled, before its review: check that its rules hold in every case (required) | `.claude/skills/project/formal-verification/SKILL.md` |
-| The harness is new here, or `upgrade` reports `Design checks`: check the existing features once | `.claude/skills/project/formal-verification/references/existing-features.md` |
+| The harness was just set up here with `init`: check the existing features once | `.claude/skills/project/formal-verification/references/existing-features.md` |
 | A multi-step change needs a plan | `.claude/skills/superpowers/writing-plans/SKILL.md` |
 | Before implementing a High / Medium risk change (required; risk levels: quality policy §1) | `.claude/skills/project/test-design/SKILL.md` |
 | Delegating independent tasks | `.claude/skills/superpowers/subagent-driven-development/SKILL.md` |

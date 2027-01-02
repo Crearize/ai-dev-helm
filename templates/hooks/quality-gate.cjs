@@ -284,7 +284,7 @@
 // every rule above that names "the trunk" as the branch being protected uses
 // T (`isMainBranch`, the trunk-write screen, the sync forms). The comparison
 // base (`BASE_REFS`, `origin/<trunk>` of the pull request hints) stays main /
-// master, but for a pull request with a speed-mode flag (`pullRequestRange`, 3.11.1). P is read from the payload cwd's repository, as the union of the
+// master, but in a product whose trunk is another branch (next paragraph). P is read from the payload cwd's repository, as the union of the
 // manifest committed at HEAD and at the trunk (`<trunk>` is the first of
 // BASE_REFS that exists) - never the working tree, which `upgrade` rewrites -
 // for a command with a gate word (`declarations`; a trunk rewrite with none is
@@ -296,7 +296,11 @@
 // to P whose source tip adds nothing to `origin/<trunk>` (`git diff --quiet
 // origin/<trunk>...<src>` exits 0), and on P a `git merge <rev>` of a commit
 // `origin/<trunk>` holds while P adds nothing to it (`mainPassed` /
-// `mergePassed`) - main to release, after main's own check. Each version's
+// `mergePassed`) - main to release, after main's own check.
+// The product's trunk (3.12.0, #286): when the branch origin/HEAD names is not main / master and is in P, it is judged
+// as main is - a push to it, `gh pr merge` off it and a trunk move on it are compared with `origin/<it>`, have the
+// exemptions, and what it already holds goes to the other branches of P without a flag. main and the other branches
+// of P are judged as before (`productTrunk`, `landsOnProductTrunk`). Each version's
 // reading of each kind (protected branches / denied commands) is one of three:
 // none (no manifest, no such key - or a broken text that never names the
 // kind), read, or unreadable (a value that fails the check, a broken text that
@@ -988,6 +992,7 @@ function pushCandidate(inv) {
   let mainCount = 0;
   let toBase = false; // 3.7.1: a T destination that is main / master ...
   let toExtra = false; // ... or a declared protected branch (counted before the dedupe by source)
+  const extras = []; // ... and their names, in lower case (3.12.0)
   let hard = false;
   let forced = false; // A hard flag other than --force-with-lease.
   let repoOpt = false;
@@ -1012,8 +1017,11 @@ function pushCandidate(inv) {
       upstream = true;
     } else if (f.main) {
       mainCount++;
-      if (isExtraProtected(f.dst.replace(/^refs\/heads\//i, '').replace(/^heads\//i, ''))) toExtra = true;
-      else toBase = true;
+      const name = f.dst.replace(/^refs\/heads\//i, '').replace(/^heads\//i, '').toLowerCase();
+      if (isExtraProtected(name)) {
+        toExtra = true;
+        extras.push(name);
+      } else toBase = true;
       if (f.src === '') neverExempt = true; // `:main` is the delete form.
       // `main` alone pushes the local `main`: its source is the same word.
       const src = f.src === null ? f.dst : f.src;
@@ -1074,6 +1082,8 @@ function pushCandidate(inv) {
     toTrunk: mainCount > 0,
     toBase,
     toExtra,
+    extras,
+    written: !unreadable && !matching, // Every destination is written down.
     mainSpecs,
     neverExempt,
     upstream, // Some part of it lands on the branch's own push target (mainPassedPush).
@@ -1934,8 +1944,8 @@ function judgeTrunkMove(ctx, trunk, ref, reasons) {
   if (gained === null) return cannot(`what \`${ref}\` adds to ${t}`);
   const config = configOf(ctx);
   const hits = controlHits(gained.files, config);
-  // 3.7.1 (D2): on a declared protected branch neither exemption applies.
-  const strict = isExtraProtected(t);
+  // 3.7.1 (D2): on a declared protected branch neither exemption applies - but on the product's own trunk (3.12.0).
+  const strict = isExtraProtected(t) && !isProductTrunk(t, ctx);
   if (!strict && hits.length === 0 && !gained.overrideChanged && gained.files.every((f) => isHarness(f, config))) return allow(); // Rule 4.
   if (!strict && gained.releaseOnly === true) return allow(); // 3.7.0 (#217): a release-please release diff
   let noFlag = reasons.noFlag;
@@ -1971,6 +1981,34 @@ function pushTargetBranch(ctx, plan) {
   const m = guard.pushTargetRe.exec(ctx.pushTarget || '');
   return m ? m[1] : null;
 }
+// 3.12.0 (#286): the product's trunk when it is not main / master - the branch origin/HEAD names, when it is declared in
+// P. null otherwise (and in a test stub without `defaultBranch`): every decision is then the 3.11.1 one.
+function productTrunk(ctx) {
+  if (guard.extra.length === 0) return null;
+  const branch = ctx.defaultBranch;
+  return branch && isExtraProtected(branch) ? branch : null;
+}
+function isProductTrunk(name, ctx) {
+  const trunk = productTrunk(ctx);
+  return trunk !== null && String(name || '').toLowerCase() === trunk.toLowerCase();
+}
+// The product's trunk when the candidate lands there and nowhere else of T: it is then judged on `origin/<it>...HEAD`,
+// with main's exemptions. `gh pr merge` does not say where it lands: the trunk, where pull requests go - but not when it
+// is run ON the trunk, whose own pull request can only go elsewhere (main).
+function landsOnProductTrunk(cand, branch, ctx, plan) {
+  const trunk = productTrunk(ctx);
+  if (!trunk) return null;
+  const is = (name) => String(name || '').toLowerCase() === trunk.toLowerCase();
+  if (cand.kind === 'gh') return is(branch) ? null : trunk;
+  if (cand.kind === 'git') return is(branch) ? trunk : null;
+  if (cand.kind !== 'push' || cand.toBase || !cand.written) return null;
+  const reached = [...cand.extras];
+  if (cand.upstream) {
+    const target = isMainBranch(branch) ? branch : pushTargetBranch(ctx, plan);
+    if (target !== null) reached.push(target);
+  }
+  return reached.length > 0 && reached.every(is) ? trunk : null;
+}
 // 3.7.1 (D2): whether a gated candidate reaches a declared protected branch (P) - then the exemptions of main's
 // route (rules 4 / 4b, the harness-only diff since the flag) do not apply to it.
 function reachesExtra(cand, branch, ctx, plan) {
@@ -1983,10 +2021,13 @@ function reachesExtra(cand, branch, ctx, plan) {
 }
 // 3.7.1 (D2, from an adopter's former gate): a push whose every branch of T is a P, and whose every source tip adds
 // nothing to `origin/<trunk>` (`ctx.mainPassed`), needs no flag - main to release, once main had its check. A push
-// that reaches main / master too is judged as usual.
+// that reaches main / master too is judged as usual. 3.12.0: the same from the product's trunk (develop to release),
+// but not to that trunk itself.
 function mainPassedPush(cand, branch, ctx, plan) {
   if (typeof ctx.mainPassed !== 'function' || cand.toBase) return false;
   const facts = cand.inv.facts.words;
+  const own = productTrunk(ctx);
+  let toOwn = cand.extras.some((name) => isProductTrunk(name, ctx));
   const sources = [];
   for (const i of cand.mainSpecs) {
     const { src: written, dst } = facts[i];
@@ -1998,10 +2039,12 @@ function mainPassedPush(cand, branch, ctx, plan) {
     const target = isMainBranch(branch) ? branch : pushTargetBranch(ctx, plan);
     if (target !== null) {
       if (!isExtraProtected(target)) return false;
+      if (isProductTrunk(target, ctx)) toOwn = true;
       sources.push('HEAD');
     }
   }
-  return sources.length > 0 && sources.every((src) => ctx.mainPassed(src) === true);
+  const passed = (trunk) => sources.every((src) => ctx.mainPassed(src, trunk) === true);
+  return sources.length > 0 && (passed(null) || (own !== null && !toOwn && passed(own)));
 }
 
 // Everything that needs ctx. Always returns a decision. `plan` is the
@@ -2071,15 +2114,16 @@ function contextRules(a, ctx, plan = null, commandInvocations = []) {
   if (cand.kind === 'write') {
     if (cand.ref === undefined) return cand.sameName ? allow() : deny('2', FETCH_INTO_TRUNK);
     const why = integrateReason(cand.trunk, cand.ref, untrackedTrunk(ctx, cand.trunk));
-    return resolves ? judgeTrunkMove(ctx, cand.trunk, cand.ref, { noFlag: why, stale: why }) : rule3Flag(ctx, why, null, STALE, undefined, isExtraProtected(cand.trunk));
+    return resolves ? judgeTrunkMove(ctx, cand.trunk, cand.ref, { noFlag: why, stale: why }) : rule3Flag(ctx, why, null, STALE, undefined, isExtraProtected(cand.trunk) && !isProductTrunk(cand.trunk, ctx));
   }
   if (cand.kind === 'git') {
     const source = integrationSource(cand, branch);
     if (source.deny) return source.deny;
     // 3.7.1 (D2): on a declared protected branch, `git merge <rev>` of a commit origin's trunk holds, while the
-    // branch adds nothing to it, needs no flag (release takes in main).
+    // branch adds nothing to it, needs no flag (release takes in main). 3.12.0: or the product's trunk, on another P.
     if (cand.sub === 'merge' && source.ref !== undefined && isExtraProtected(branch)
-      && typeof ctx.mergePassed === 'function' && ctx.mergePassed(source.ref) === true) return allow();
+      && typeof ctx.mergePassed === 'function' && (ctx.mergePassed(source.ref) === true
+        || (productTrunk(ctx) !== null && !isProductTrunk(branch, ctx) && ctx.mergePassed(source.ref, productTrunk(ctx)) === true))) return allow();
     if (source.ref !== undefined && resolves) {
       const why = integrateReason(branch, source.ref, untrackedTrunk(ctx, branch));
       const noFlag = syncSource(source.ref) ? needFlagReason(a, branch) : why;
@@ -2087,20 +2131,22 @@ function contextRules(a, ctx, plan = null, commandInvocations = []) {
     }
   }
 
-  const base = ctx.diffSinceBase;
+  // 3.12.0 (#286): what lands on the product's trunk is compared with that trunk.
+  const own = landsOnProductTrunk(cand, branch, ctx, plan);
+  const base = own ? ctx.diffRange(`refs/remotes/origin/${own}...HEAD`) : ctx.diffSinceBase;
   if (base === null) {
-    return deny('5', 'Cannot verify what changed since the base ref (origin/main, or main without a remote). Re-run the quality-check skill.');
+    return deny('5', `Cannot verify what changed since the base ref (${own ? `origin/${own}` : 'origin/main, or main without a remote'}). Re-run the quality-check skill.`);
   }
   const baseControl = controlHits(base.files, configOf(ctx));
-  // 3.7.1 (D2): on a declared protected branch neither exemption applies (only main's route has them).
-  const strict = reachesExtra(cand, branch, ctx, plan);
+  // 3.7.1 (D2): on a declared protected branch neither exemption applies (only the trunk's route has them).
+  const strict = !own && reachesExtra(cand, branch, ctx, plan);
   if (!strict && rule4Exempt(base, baseControl, configOf(ctx))) return allow();
   if (!strict && base.releaseOnly === true) return allow(); // 3.7.0 (#217): a release-please release diff
   let noFlag = needFlagReason(a, branch);
   if (baseControl.length > 0) noFlag = controlReason(baseControl);
   else if (overrideOnly(base, configOf(ctx))) noFlag = overrideReason(base.files);
-  const range = speedRange(base.files, base.overrideChanged, base.noBase, configOf(ctx));
-  const verdict = rule3Flag(ctx, noFlag, null, STALE, cand.kind === 'gh' ? pullRequestRange(ctx, range) : range, strict);
+  const range = { ...speedRange(base.files, base.overrideChanged, base.noBase, configOf(ctx)), ...(own ? { base: `origin/${own}` } : {}) };
+  const verdict = rule3Flag(ctx, noFlag, null, STALE, cand.kind === 'gh' && !own ? namedRange(ctx, range) : range, strict);
   // The pull-request routes below would meet the same refusal: no hint.
   if (verdict.decision === 'block' && verdict.reason.startsWith(SPEED_PREFIX)) return verdict;
   if (cand.kind === 'gh' && verdict.decision === 'block' && verdict.rule === '3') {
@@ -2116,18 +2162,12 @@ function contextRules(a, ctx, plan = null, commandInvocations = []) {
   return { ...verdict, reason: `${prefix}${verdict.reason.replace(/\.$/, '')}${hint}` };
 }
 
-// 3.11.1 (#279): `gh pr merge` (and the same through `gh api`) does not say where it lands. Where the repository's default branch (origin/HEAD) is not
-// main / master and is a declared protected branch, its pull requests land there, and the harness changes that branch
-// already holds are not this one's: a speed-mode flag is then judged on what this branch adds to origin/<default>.
-function pullRequestRange(ctx, range) {
+// 3.11.1 (#279): a refusal of a speed-mode flag for a pull request says what it was compared with, where the repository's
+// default branch is not main / master but the comparison is (not declared, or run on that branch).
+function namedRange(ctx, range) {
   if (range.noBase || !speedHit(range) || !ctx.flag || ctx.flag.mode !== 'speed') return range;
   const branch = ctx.defaultBranch;
-  if (!branch || /^(?:main|master)$/i.test(branch)) return range;
-  const trunk = { ...range, base: 'main / master' };
-  const decl = ctx.declarations;
-  if (!decl || !(decl.branches || []).includes(branch)) return trunk;
-  const diff = ctx.diffRange(`refs/remotes/origin/${branch}...HEAD`);
-  return diff ? { ...speedRange(diff.files, diff.overrideChanged, false, configOf(ctx)), base: `origin/${branch}` } : trunk;
+  return !branch || BASE_TRUNKS.includes(branch.toLowerCase()) ? range : { ...range, base: 'main / master' };
 }
 
 // A command line the classifier will not read (over the byte budget, or a
@@ -2654,7 +2694,7 @@ function locateCandidates(lines, candLines, ctx, crlf) {
 //   diffSinceBase `{ files, overrideChanged, releaseOnly }` for `<base>...HEAD` (BASE_REFS),
 //                 or null on failure. An absent base ref is an EMPTY diff (no
 //                 exemption), not null.
-//   defaultBranch the branch refs/remotes/origin/HEAD names, or null (pullRequestRange).
+//   defaultBranch the branch refs/remotes/origin/HEAD names, or null (productTrunk).
 //   resolveCommit(ref) the sha `ref` names, or null. ancestor(a, b): a is an
 //                 ancestor of b - true / false, null on failure. diffRange(r):
 //                 like diffSinceFlag for the range r. A ctx without
@@ -2698,7 +2738,8 @@ function locateCandidates(lines, candLines, ctx, crlf) {
 //   mainPassed(src) true when `src` adds nothing to origin's trunk (`git diff --quiet origin/<trunk>...<src>`
 //                 exits 0), false when it does, null when it cannot be told (no origin/main or origin/master, an
 //                 unknown `src`, a git failure). mergePassed(rev): `rev` is in origin's trunk and HEAD adds nothing
-//                 to it - true / false / null. A ctx without them (a test stub) has no such route.
+//                 to it - true / false / null. Both take a branch as a second argument: origin's that branch instead
+//                 of its trunk (the product's trunk, 3.12.0). A ctx without them (a test stub) has no such route.
 function classify(command, ctx, shell = null) {
   const saved = reading;
   const savedGuard = guard;
@@ -3125,7 +3166,7 @@ function makeCtx(cwd) {
     return r.ok && r.out.trim() ? r.out.trim().toLowerCase() : null;
   });
   // origin's trunk for the main-passed route: origin/main, else origin/master (a remote-tracking ref only).
-  const originTrunk = () => once('originTrunk', () => commit(BASE_REFS[0]) || commit(BASE_REFS[1]));
+  const originTrunk = (branch) => (branch ? commit(`refs/remotes/origin/${branch}`) : once('originTrunk', () => commit(BASE_REFS[0]) || commit(BASE_REFS[1])));
   // `git diff --quiet a...b`: true when b adds nothing to a, false when it does, null on a failure. Submodule changes
   // count whatever the repository's diff.ignoreSubmodules / .gitmodules say (a "nothing added" lets a push through).
   const nothingAdded = (a, b) => {
@@ -3236,16 +3277,16 @@ function makeCtx(cwd) {
         return decl;
       });
     },
-    mainPassed(src) {
-      return once(`mainPassed:${src}`, () => {
-        const trunk = originTrunk();
+    mainPassed(src, branch = null) {
+      return once(`mainPassed:${branch || ''}:${src}`, () => {
+        const trunk = originTrunk(branch);
         const tip = commit(src);
         return trunk && tip ? nothingAdded(trunk, tip) : null;
       });
     },
-    mergePassed(rev) {
-      return once(`mergePassed:${rev}`, () => {
-        const trunk = originTrunk();
+    mergePassed(rev, branch = null) {
+      return once(`mergePassed:${branch || ''}:${rev}`, () => {
+        const trunk = originTrunk(branch);
         const target = commit(rev);
         const head = commit('HEAD');
         if (!trunk || !target || !head) return null;
@@ -3354,12 +3395,12 @@ function makeCtx(cwd) {
         return { files: [], overrideChanged: false, noBase: true }; // No base ref: no exemption (and no speed-mode flag).
       });
     },
-    // 3.11.1 (#279): origin's default branch, or null when origin/HEAD is not there.
+    // 3.11.1 (#279): origin's default branch, or null when origin/HEAD is not there or names a branch that is not.
     get defaultBranch() {
       return once('defaultBranch', () => {
         const r = git(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD']);
         const m = r.ok && /^refs\/remotes\/origin\/(.+)$/.exec(r.out.trim());
-        return m ? m[1] : null;
+        return m && commit(m[0]) ? m[1] : null;
       });
     },
     // H-11 / H-13: the commit `ref` names (lower case), or null.

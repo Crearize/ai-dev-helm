@@ -4,7 +4,7 @@
 
 ## ハーネスのみ変更の免除
 
-変更差分（`git diff --name-only <基準 ref>...HEAD`。基準 ref は `origin/main`、無ければ `origin/master`、リモート追跡の trunk が 1 つも無いときだけローカルの `main`、`master`。hook と `quality-context` も同じ規則）が**1件以上あり、かつ全て以下のハーネスファイル**に該当する場合、quality-check 自体が不要（hook も同じハーネスファイル集合を基準に免除を判定するため、通常はフラグ作成も不要。下記のゲートパラメータ・カーブアウトに該当する差分は除く）:
+変更差分（`git diff --name-only <基準 ref>...HEAD`。基準 ref は `documents/development/quality-policy.md` §2「基準 ref」。hook も行き先の枝について同じ）が**1件以上あり、かつ全て以下のハーネスファイル**に該当する場合、quality-check 自体が不要（hook も同じハーネスファイル集合を基準に免除を判定するため、通常はフラグ作成も不要。下記のゲートパラメータ・カーブアウトに該当する差分は除く）:
 
 - `CLAUDE.md` / `AGENTS.md`（任意の階層）
 - `.cursorrules`

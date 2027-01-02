@@ -117,3 +117,11 @@ jobs:
         env:
           PITEST_GRADLE: gradle
         run: npx vitest run lib/mutation-assets.test.js -t "mutationDiffCleanReport execution"
+
+      # 3.12.0 (#286): the Java template of the exhaustive tests, compiled and
+      # run with the Java 21 above. Without the variable the suite skips it.
+      - name: Test the Java state explorer
+        shell: bash
+        env:
+          AI_DEV_HELM_TEST_JAVA: '1'
+        run: npx vitest run lib/state-explorer.test.js

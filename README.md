@@ -85,7 +85,7 @@ npx @crearize/ai-dev-helm lint --checks secrets,import-exists --json
 ### 4. quality-check の共通コンテキスト生成（コーディネータ AI 向け）
 
 ```bash
-npx @crearize/ai-dev-helm quality-context --cycle 1 --out <scratchpad>/quality-check   # 基準 ref は origin/main（無ければ origin/master、リモート追跡の trunk が無いときだけローカルの main / master）
+npx @crearize/ai-dev-helm quality-context --cycle 1 --out <scratchpad>/quality-check   # 基準 ref は origin/main（既定の枝が main でない製品はその枝 — quality-policy §2。無ければ origin/master、リモート追跡の trunk が無いときだけローカルの main / master）
 npx @crearize/ai-dev-helm quality-context --cycle 2 --out <scratchpad>/quality-check
 ```
 
@@ -371,7 +371,7 @@ Select options (space-separated): 1 2 3 4 5
 |---------|------|-----------|
 | **branch-workflow** | ブランチ作業フロー | 作業開始時の Issue 作成・ブランチ作成 |
 | **formal-verification** | 設計の検査 | 設計がまとまったら、設計レビューの前に使う。守る決まりが起こり得るすべての場合に成り立つかを、設計の模型と `verify-design` で調べる |
-| **test-design** | テスト設計 | 実装前に呼ぶ。High/Medium リスク変更のテストオラクル（期待値の根拠）とファルシフィケーション項目を定義する |
+| **test-design** | テスト設計 | 実装前に呼ぶ。High/Medium リスク変更のテストオラクル（期待値の根拠）とファルシフィケーション項目を定義する。本番の関数を全部の操作の順序で調べる全探索テストのひな形（TypeScript・Java）も持つ |
 | **quality-check** | 品質チェック | マージ前の静的チェック・テスト・レビューと追加テスト |
 | **test-recommendation** | 追加テストの判定と実施 | 変更内容からミューテーション/E2E の推奨度を判定し、強く推奨・範囲が小さい・副作用なしのものと、無料・副作用なし・短時間のものは確認なしで実施、それ以外は最後の報告で確認。quality-check Step 5 から参照実行されるほか単体実行も可能 |
 | **server-startup** | サーバー起動 | E2E・ブラウザ検証・開発サーバーの起動/停止手順 |

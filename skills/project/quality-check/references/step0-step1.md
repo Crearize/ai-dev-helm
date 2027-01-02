@@ -16,7 +16,7 @@
 git diff --name-only origin/main...HEAD
 ```
 
-`origin/main` が無いクローンでは、ベース ref を `documents/development/quality-policy.md` §2「差分スコープの定義」の探索順で解決する（Step 1・Step 5 のミューテーションも同じ ref を用いる）。
+`origin/main` は例。比べる相手は `documents/development/quality-policy.md` §2「基準 ref」で決める（Step 1・Step 5 のミューテーションも同じ ref を用いる）。
 
 得られた変更ファイル一覧から、以下の **いずれか** に該当するなら `feature-documentation` スキルが完了している必要がある：
 

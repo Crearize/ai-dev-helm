@@ -18,7 +18,7 @@ description: 設計がまとまったら、設計レビューの前に必ず使�
 
 | 段 | 読むファイル |
 |---|---|
-| 設計の検査を受けていない、今ある機能を一度調べるとき（導入・3.11.0 への更新の後） | [references/existing-features.md](references/existing-features.md) |
+| 設計の検査を受けていない、今ある機能を一度調べるとき（ハーネスを新しく導入したとき。導入済みの製品では、その製品が決めたとき） | [references/existing-features.md](references/existing-features.md) |
 | 模型を書くとき（MUST） | [references/model-guide.md](references/model-guide.md) |
 | `unknown`（未確認）が消えないとき | [references/when-undecided.md](references/when-undecided.md) |
 | AWS の権限の設定を変える設計 | [references/aws-policy.md](references/aws-policy.md) |
@@ -101,6 +101,7 @@ description: 設計がまとまったら、設計レビューの前に必ず使�
 
 模型はコードを見ていない。決まりは、次の形で自動テストに引き継ぐ。
 
+- `explore` で調べた決まり → 判断を DB・通信・画面なしの本番の関数で呼べるなら、実装の全探索テスト（`test-design` の `references/exhaustive-tests.md`）。始まりの状態・操作・決まり・壊した設計を写し、`step` だけを本番の関数に替える。呼べなければ、使わない理由をメモに書く
 - 場合分けの境目 → 境界値のテスト
 - 違反の手順（設計を直す前に見つかったもの）→ その手順をそのまま再現するテスト
 - わざと壊した設計（`broken`）→ その壊し方で落ちるテスト

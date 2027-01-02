@@ -1,0 +1,209 @@
+// 実装の全探索テストの探索器（ai-dev-helm 3.12.0 のひな形の写し。この製品の持ち物で、upgrade は書き換えない）
+//
+// 本番の関数を step から呼び、できる操作の全部の順序を、始まりの状態から幅優先でたどる。決まりが破れたら、そこまでの
+// 最短の操作の列を付けて AssertionError にする。打ち切り・届かない状態・破れない決まりも失敗にする（合格に見せない）。
+// 状態と操作は record と変更できないコレクション（List.of・Map.copyOf など）で書く。配列は equals が中身を比べないので使わない。
+// 使い方: test-design スキルの references/exhaustive-tests.md。写したら、先頭に package の行を足す。
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+public final class StateExplorer<S, A> {
+
+    /** 1 回の操作の前と後で成り立つ決まり。 */
+    @FunctionalInterface
+    public interface StepRule<S, A> {
+        boolean holds(S before, A action, S after);
+    }
+
+    public record Result(int states, int transitions) {
+    }
+
+    private record Design<S, A>(List<S> initial, Function<S, List<A>> actions, BiFunction<S, A, S> step) {
+    }
+
+    private record Broken<S, A>(String name, Design<S, A> design, List<String> breaks) {
+    }
+
+    private record Node<S>(S state, int from, String action) {
+    }
+
+    private record Found(Map<String, String> violations, Set<String> reached, int states, int transitions, String limit) {
+    }
+
+    private final Design<S, A> design;
+    private final Map<String, Predicate<S>> rules = new LinkedHashMap<>();
+    private final Map<String, StepRule<S, A>> stepRules = new LinkedHashMap<>();
+    private final Map<String, Predicate<S>> reach = new LinkedHashMap<>();
+    private final List<Broken<S, A>> broken = new ArrayList<>();
+    private final List<String> mistakes = new ArrayList<>();
+    private int maxStates = 50_000;
+    private long timeLimitMs = 4_000;
+
+    private StateExplorer(Design<S, A> design) {
+        this.design = design;
+    }
+
+    /**
+     * @param actions その状態でできる操作の全部
+     * @param step 本番の関数を呼び、次の状態を返す。断られた操作は、元の状態を返す
+     */
+    public static <S, A> StateExplorer<S, A> of(List<S> initial, Function<S, List<A>> actions, BiFunction<S, A, S> step) {
+        return new StateExplorer<>(new Design<>(initial, actions, step));
+    }
+
+    /** どの状態でも成り立つ決まり。 */
+    public StateExplorer<S, A> rule(String name, Predicate<S> rule) {
+        named(name);
+        rules.put(name, rule);
+        return this;
+    }
+
+    /** 1 回の操作の前と後で成り立つ決まり。 */
+    public StateExplorer<S, A> stepRule(String name, StepRule<S, A> rule) {
+        named(name);
+        stepRules.put(name, rule);
+        return this;
+    }
+
+    /** 届くはずの状態。1 つも届かなければ、試験が空振りしている。 */
+    public StateExplorer<S, A> reach(String name, Predicate<S> wanted) {
+        reach.put(name, wanted);
+        return this;
+    }
+
+    /** わざと壊した動きと、それで破れるはずの決まり。どの決まりも、どれかの breaks に入れる。 */
+    public StateExplorer<S, A> broken(String name, BiFunction<S, A, S> step, String... breaks) {
+        return broken(name, design.initial(), design.actions(), step, breaks);
+    }
+
+    public StateExplorer<S, A> broken(String name, List<S> initial, Function<S, List<A>> actions, BiFunction<S, A, S> step, String... breaks) {
+        broken.add(new Broken<>(name, new Design<>(initial, actions, step), List.of(breaks)));
+        return this;
+    }
+
+    public StateExplorer<S, A> maxStates(int value) {
+        maxStates = value;
+        return this;
+    }
+
+    /** わざと壊した動きの分も合わせた時間。 */
+    public StateExplorer<S, A> timeLimitMs(long value) {
+        timeLimitMs = value;
+        return this;
+    }
+
+    /** 全部の状態をたどる。1 つでも問題があれば、理由と最短の操作の列を付けた AssertionError にする。 */
+    public Result check() {
+        List<String> problems = new ArrayList<>(mistakes);
+        Set<String> names = new LinkedHashSet<>(rules.keySet());
+        names.addAll(stepRules.keySet());
+        if (design.initial().isEmpty()) problems.add("始まりの状態（initial）がありません");
+        if (names.isEmpty()) problems.add("決まり（rule・stepRule）がありません");
+        if (reach.isEmpty()) problems.add("届くはずの状態（reach）がありません");
+        if (broken.isEmpty()) problems.add("わざと壊した動き（broken）がありません");
+        Set<String> covered = new HashSet<>();
+        for (Broken<S, A> item : broken) {
+            if (item.breaks().isEmpty()) problems.add("broken「" + item.name() + "」の breaks が空です");
+            for (String rule : item.breaks()) {
+                covered.add(rule);
+                if (!names.contains(rule)) problems.add("broken「" + item.name() + "」の breaks に、無い決まりがあります: " + rule);
+            }
+        }
+        for (String rule : names) if (!covered.contains(rule)) problems.add("どの broken の breaks にも入っていない決まりがあります: " + rule);
+        if (!problems.isEmpty()) throw new AssertionError("全探索テストの書き方の誤り:\n- " + String.join("\n- ", problems));
+
+        long deadline = System.nanoTime() + timeLimitMs * 1_000_000;
+        Found main = search(design, deadline, null);
+        main.violations().forEach((name, steps) -> problems.add("決まりが破れました: " + name + "\n" + steps));
+        if (main.limit() != null) {
+            problems.add(main.limit() + "で打ち切りました。全部は調べていません（" + main.states() + " 状態まで）");
+        } else {
+            for (String name : reach.keySet()) if (!main.reached().contains(name)) problems.add("届くはずの状態に届きません: " + name);
+        }
+        if (problems.isEmpty()) {
+            for (Broken<S, A> item : broken) {
+                Found run = search(item.design(), deadline, item.breaks());
+                for (String rule : item.breaks()) {
+                    if (run.violations().containsKey(rule)) continue;
+                    problems.add(run.limit() != null
+                            ? "broken「" + item.name() + "」を" + run.limit() + "で打ち切り、「" + rule + "」が破れるか分かりません"
+                            : "broken「" + item.name() + "」で「" + rule + "」が破れません。決まりが効いていません");
+                }
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new AssertionError("全探索テストの失敗（" + main.states() + " 状態・" + main.transitions() + " 手）:\n- " + String.join("\n- ", problems));
+        }
+        return new Result(main.states(), main.transitions());
+    }
+
+    private void named(String name) {
+        if (rules.containsKey(name) || stepRules.containsKey(name)) mistakes.add("決まりの名前が重なっています: " + name);
+    }
+
+    private Found search(Design<S, A> target, long deadline, List<String> wanted) {
+        List<Node<S>> queue = new ArrayList<>();
+        Set<S> seen = new HashSet<>();
+        Map<String, String> violations = new LinkedHashMap<>();
+        Set<String> reached = new HashSet<>();
+        int transitions = 0;
+        String limit = null;
+        for (S state : target.initial()) visit(queue, seen, violations, reached, state, -1, "");
+        for (int index = 0; index < queue.size(); index++) {
+            if (wanted != null && violations.keySet().containsAll(wanted)) break;
+            if (queue.size() > maxStates) limit = maxStates + " 状態";
+            else if (System.nanoTime() > deadline) limit = "時間の上限";
+            if (limit != null) break;
+            S before = queue.get(index).state();
+            int hash = before.hashCode();
+            for (A action : target.actions().apply(before)) {
+                String label = String.valueOf(action);
+                S after;
+                try {
+                    after = Objects.requireNonNull(target.step().apply(before, action), "step が null を返しました");
+                } catch (RuntimeException error) {
+                    throw new AssertionError("step の中で例外が起きました: " + error + "\n" + steps(queue, index, label), error);
+                }
+                if (before.hashCode() != hash) throw new AssertionError("step が、渡された状態を書き換えました。写しを変えて返してください\n" + steps(queue, index, label));
+                transitions++;
+                visit(queue, seen, violations, reached, after, index, label);
+                for (Map.Entry<String, StepRule<S, A>> rule : stepRules.entrySet()) {
+                    if (!violations.containsKey(rule.getKey()) && !rule.getValue().holds(before, action, after)) {
+                        violations.put(rule.getKey(), steps(queue, index, label) + "\n    状態: " + after);
+                    }
+                }
+            }
+        }
+        return new Found(violations, reached, queue.size(), transitions, limit);
+    }
+
+    private void visit(List<Node<S>> queue, Set<S> seen, Map<String, String> violations, Set<String> reached, S state, int from, String action) {
+        if (!seen.add(state)) return;
+        queue.add(new Node<>(state, from, action));
+        for (Map.Entry<String, Predicate<S>> rule : rules.entrySet()) {
+            if (!violations.containsKey(rule.getKey()) && !rule.getValue().test(state)) {
+                violations.put(rule.getKey(), steps(queue, queue.size() - 1, null) + "\n    状態: " + state);
+            }
+        }
+        for (Map.Entry<String, Predicate<S>> wanted : reach.entrySet()) if (wanted.getValue().test(state)) reached.add(wanted.getKey());
+    }
+
+    private String steps(List<Node<S>> queue, int index, String last) {
+        List<String> list = new ArrayList<>();
+        if (last != null) list.add(last);
+        for (Node<S> at = queue.get(index); at.from() >= 0; at = queue.get(at.from())) list.add(0, at.action());
+        if (list.isEmpty()) return "    （始まりの状態）";
+        for (int i = 0; i < list.size(); i++) list.set(i, "    " + (i + 1) + ". " + list.get(i));
+        return String.join("\n", list);
+    }
+}

@@ -80,7 +80,7 @@ Step 6: コミット（確認は求めない）
 
 判断基準：
 
-- `git diff origin/main...HEAD --name-only` で得られるファイルのうち、以下に該当するものは対象候補
+- `git diff origin/main...HEAD --name-only`（`origin/main` は例。`documents/development/quality-policy.md` §2「基準 ref」）で得られるファイルのうち、以下に該当するものは対象候補
   - 新規追加された機能ファイル群（同一ディレクトリ配下にまとまっている場合は 1 機能として扱う）
   - 公開 API / 公開インターフェースの追加・変更
   - 設定ファイル / インフラ定義の意味のある変更

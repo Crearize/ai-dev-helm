@@ -142,13 +142,33 @@ function mergeBaseOf(ref, cwd) {
   }
 }
 
-// MUTATION_BASE_REF wins; otherwise probe REMOTE_BASE_REFS, then the local
-// trunks whose merge base with HEAD is not HEAD itself (see the constants).
+// The product's trunk when its default branch is not main / master: the branch
+// origin/HEAD names, if .ai-dev-helm.json at HEAD declares it in
+// workflow.protectedBranches. null otherwise. The same rule as quality-context
+// (the definition is in quality-policy.md §2).
+function productTrunk(cwd) {
+  try {
+    const branch = git(['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], cwd).trim().replace(/^refs\/remotes\/origin\//, '');
+    if (/^(?:main|master)$/i.test(branch) || revParse(`refs/remotes/origin/${branch}`, cwd) === null) return null;
+    const { workflow } = JSON.parse(git(['cat-file', '-p', 'HEAD:.ai-dev-helm.json'], cwd).replace(/^\uFEFF/, ''));
+    return workflow.protectedBranches.some((b) => String(b).toLowerCase() === branch.toLowerCase()) ? branch : null;
+  } catch {
+    return null;
+  }
+}
+
+// MUTATION_BASE_REF wins; then the declared default branch that is not main
+// (but on that branch itself: what comes next there is main); otherwise probe
+// REMOTE_BASE_REFS, then the local trunks whose merge base with HEAD is not
+// HEAD itself (see the constants).
 export function resolveBaseRef({ cwd = process.cwd(), baseRef = process.env.MUTATION_BASE_REF } = {}) {
   if (baseRef) return assertSafeRef(baseRef);
+  const trunk = productTrunk(cwd);
+  if (trunk && git(['branch', '--show-current'], cwd).trim() !== trunk) return `origin/${trunk}`;
   for (const candidate of REMOTE_BASE_REFS) {
     if (revParse(candidate, cwd) !== null) return candidate;
   }
+  if (trunk) return `origin/${trunk}`;
   const head = revParse('HEAD', cwd);
   const rejected = [];
   for (const candidate of LOCAL_BASE_REFS) {

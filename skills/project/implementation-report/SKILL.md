@@ -48,7 +48,7 @@ Step 6: マージの前に CI の成功を確かめる（PR をマージする�
 
 > フォーマットの詳細は [`_schemas/quality-check-report.schema.md`](../_schemas/quality-check-report.schema.md) を参照。
 
-**ファイルが存在しない場合**: 差分（`git diff --name-only origin/main...HEAD`）がハーネスのみの免除に当たるときは、レポートに「品質チェック: 免除（ハーネスのみの変更。変更ファイルの一覧）」と書いて作成を続ける。それ以外は、レポートを作らずに先に `quality-check` スキルを実行し（AI が実行する。ユーザーに促さない — 前提条件と同じ）、そのレポートでこの手順をやり直す。
+**ファイルが存在しない場合**: 差分（`git diff --name-only <基準 ref>...HEAD`。基準 ref は `documents/development/quality-policy.md` §2。例 `origin/main`）がハーネスのみの免除に当たるときは、レポートに「品質チェック: 免除（ハーネスのみの変更。変更ファイルの一覧）」と書いて作成を続ける。それ以外は、レポートを作らずに先に `quality-check` スキルを実行し（AI が実行する。ユーザーに促さない — 前提条件と同じ）、そのレポートでこの手順をやり直す。
 
 ---
 
@@ -64,7 +64,7 @@ Step 6: マージの前に CI の成功を確かめる（PR をマージする�
 ## Step 3: 設計・計画とGit変更差分を比較・判定
 
 ```bash
-git diff origin/main...HEAD
+git diff origin/main...HEAD   # origin/main は例。上の基準 ref を使う
 ```
 
 各Phaseについて以下を判定する：
