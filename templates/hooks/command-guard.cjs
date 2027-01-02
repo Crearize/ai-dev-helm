@@ -613,14 +613,18 @@ function detect(command, ev, { session, docker = runDocker }) {
   // dir に本当にいるか。失敗した cd の後ろは、&& でつながない限り元の場所で動く。
   let firm = true;
   let moved = false;
+  // 3.12.0 (#286): 名前を書いた削除のために、失敗した cd の後で実際にいるかもしれない場所を持つ。here: 次の文が動く場所、failed: && の途中で失敗したときにいる場所。
+  let here = dir ? [dir] : [];
+  let failed = [];
+  const made = new Set(); // 同じコマンドの mkdir が作る場所
   const started = new Set(); // 同じコマンドで package.json を作った場所
   let filled = []; // && だけでつないだ前の文が、リポジトリやフォルダの写しを作る場所。{ at, from: 写しの元 }
   /** 中で変えた場所と変数が、外に残らないもの。 */
   const scoped = (run) => {
-    const keep = [dir, dirs, before, sure, vars, firm, moved];
+    const keep = [dir, dirs, before, sure, vars, firm, moved, here, failed];
     [dirs, vars] = [[...dirs], { ...vars }];
     run();
-    [dir, dirs, before, sure, vars, firm, moved] = keep;
+    [dir, dirs, before, sure, vars, firm, moved, here, failed] = keep;
   };
   const add = (rule, detail, fact, stop) => hits.push({ rule, detail: String(detail), ...(fact ? { fact } : {}), ...(stop ? { stop } : {}) });
 
@@ -651,7 +655,7 @@ function detect(command, ev, { session, docker = runDocker }) {
     // .. は先に畳む。Linux・macOS は、無いフォルダをはさむ .. を「無い」と答える。
     const absolute = path.isAbsolute(native(fixed));
     const at = absolute ? path.normalize(native(fixed)) : dir && path.join(native(dir), native(fixed));
-    return { at: at || null, partial: cut >= 0, loose: !absolute && !sure, unmoved: !absolute && !firm };
+    return { at: at || null, partial: cut >= 0, loose: !absolute && !sure, unmoved: !absolute && !firm, relative: !absolute };
   };
 
   const write = (word) => {
@@ -672,7 +676,21 @@ function detect(command, ev, { session, docker = runDocker }) {
     if (either) return either[2].split(',').forEach((one) => remove(either[1] + one + either[3], how));
     return removeOne(word, how);
   };
+  /** 今いるはずの場所で確かめ、そこで問題が無ければ、cd が失敗していたときにいる場所でも確かめる。 */
   const removeOne = (word, how) => {
+    const count = hits.length;
+    removeAt(word, how);
+    if (!sure || !locate(word).relative) return;
+    const [now, sound] = [dir, firm];
+    for (const place of here) {
+      if (hits.length > count) break;
+      if (now && same(place) === same(now)) continue;
+      [dir, firm] = [place, true];
+      removeAt(word, how);
+    }
+    [dir, firm] = [now, sound];
+  };
+  const removeAt = (word, how) => {
     const { at, partial, loose } = locate(word);
     if (!at) return add('消す先が決まらない削除', `${how} ${word}`);
     const fact = lookAt(at);
@@ -686,6 +704,18 @@ function detect(command, ev, { session, docker = runDocker }) {
     return add('この作業が作ったと確かめられないものの削除', `${how} ${word}`, { ...fact, ...(partial ? { partial } : {}) });
   };
 
+  /** cd。いるかもしれない場所ごとに、行き先が在るかを見る。maybe: 動かないことがある（|| と | の後ろ）。 */
+  const move = (to, maybe, known) => {
+    const next = [];
+    for (const place of here) {
+      const target = to ? expand(to) : HOME;
+      const at = path.isAbsolute(native(target)) ? known : path.join(native(place), native(target));
+      const there = at && (lookAt(at).dir || made.has(same(at)));
+      if (there) next.push(at);
+      if (!there || maybe) failed.push(place);
+    }
+    here = next;
+  };
   const quoted = (w) => (/^[\w./:=@%+,-]+$/.test(w) ? w : `'${w.replace(/'/g, "'\\''")}'`);
   /** 1 語なら、それ自体が文。 */
   const joined = (list) => (list.length > 1 ? list.map((w) => (/\s/.test(w) ? `"${w}"` : w)).join(' ') : list[0] || '');
@@ -704,9 +734,12 @@ function detect(command, ev, { session, docker = runDocker }) {
     list.forEach((part, index) => {
       if (part.before !== '&&') filled = [];
       if (index && part.before !== '&&' && moved) firm = false;
-      if (part.group === '(') return void groups.push([dir, [...dirs], before, sure, { ...vars }, firm, moved]);
+      // cd の後ろの || exit は、失敗したらそこで終わる。
+      if (index && part.before === '||' && /^(?:exit|return)\b/.test(part.text)) failed = [];
+      else if (index && part.before !== '&&') [here, failed] = [[...new Set([...here, ...failed])].slice(0, 8), []];
+      if (part.group === '(') return void groups.push([dir, [...dirs], before, sure, { ...vars }, firm, moved, here, failed]);
       if (part.group === ')') {
-        if (groups.length) [dir, dirs, before, sure, vars, firm, moved] = groups.pop();
+        if (groups.length) [dir, dirs, before, sure, vars, firm, moved, here, failed] = groups.pop();
         return;
       }
       const shown = !captured && part.after !== '|' && /^(?:echo|printf|write-(?:output|host))\b/i.test(part.text) && !/>/.test(part.text);
@@ -759,6 +792,7 @@ function detect(command, ev, { session, docker = runDocker }) {
       if (['cd', 'set-location', 'pushd', 'push-location', 'sl', 'chdir'].includes(name)) {
         if (rest[0] === '-') {
           [dir, before, firm, moved] = [before, dir, false, true];
+          here = dir ? [dir] : [];
           return;
         }
         if (/^push/.test(name)) dirs.push(dir);
@@ -766,12 +800,14 @@ function detect(command, ev, { session, docker = runDocker }) {
         const { at, partial, loose, unmoved } = to ? locate(to) : { at: HOME };
         // || と | の後ろの cd は、動かないことや、そこだけのことがある。
         [firm, moved] = [!unmoved && !/^\|/.test(part.before), true];
+        move(to, /^\|/.test(part.before), at && !partial ? at : null);
         [before, dir] = [dir, partial ? null : at];
         if (dir && !loose) sure = true;
         return;
       }
       if (name === 'popd' || name === 'pop-location') {
         [before, dir, firm, moved] = [dir, dirs.length ? dirs.pop() : null, false, true];
+        here = dir ? [dir] : [];
         return;
       }
       for (const out of outs) {
@@ -815,6 +851,7 @@ function detect(command, ev, { session, docker = runDocker }) {
         add('入力の無い書き込み', text, undefined, 'empty');
       }
       if (name === 'tee') plain.forEach(write);
+      if (['mkdir', 'md'].includes(name)) for (const one of plain) for (let { at } = locate(one); at && !made.has(same(at)) && !lookAt(at).exists; at = path.dirname(at)) made.add(same(at));
       if (['cp', 'copy', 'copy-item', 'mv', 'move', 'move-item'].includes(name) && plain.length > 1) {
         const to = plain[plain.length - 1];
         const { at, partial } = locate(to);
