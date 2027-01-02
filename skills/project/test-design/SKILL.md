@@ -30,7 +30,7 @@ Step 5: ファルシフィケーション項目
 | 段 | 読むファイル | 中身 |
 |---|---|---|
 | Step 1〜5（テスト設計メモを書くとき） | [references/memo-template.md](references/memo-template.md) | メモのテンプレート（そのままコピーして使う。記入例つき） |
-| Step 3 で、設計の検査に `explore` を使った決まりがあるとき | [references/exhaustive-tests.md](references/exhaustive-tests.md) | 実装の全探索テスト（本番の関数を全部の操作の順序で調べる）の使うとき・始め方・動く例。探索器のひな形は `assets/`（TypeScript・Java） |
+| 設計の検査に `explore` を使った決まりがあるとき | [references/exhaustive-tests.md](references/exhaustive-tests.md) | 全探索テストの書き方 |
 | `quality-check` Step 3 から遡及実行されたとき | [references/quality-check-connection.md](references/quality-check-connection.md) | quality-check Step 3 との接続（遡及ルール、`verified` / `retroactive`、ミューテーションテストとの接続、照合結果の記録先） |
 
 ---
@@ -42,7 +42,7 @@ Step 5: ファルシフィケーション項目
 - [ ] メモを `docs/superpowers/plans/YYYY-MM-DD-<feature>-test-design.md` に作成した（非コミット）
 - [ ] 5項目すべてを記入した（最重要リスク上位3 / 状態遷移・不変条件 / Failure Mode → テスト層 / テストオラクル定義 / ファルシフィケーション項目）
 - [ ] 設計に「設計の検査」の節があれば、決まりごとに引き継ぎの行を書いた（雛形の「設計の検査からの引き継ぎ」）
-- [ ] 設計の検査で `explore` を使った決まりに、全探索テストか、使わない理由を書いた（あった場合）
+- [ ] `explore` を使った決まりに、全探索テストか使わない理由がある
 - [ ] 各期待値に実装以外の根拠（仕様書・要件・計算根拠）を明記した
 - [ ] 根拠が特定できない期待値を、設計・要件から導くか、設計の目的に沿って選び設計との差異に記録した（あった場合）
 - [ ] Failure Mode → テスト層は quality-policy §3 を参照して選んだ（表の転記をしていない）
@@ -146,7 +146,7 @@ Step 1・2 で挙げたリスクと不変条件を Failure Mode カテゴリに�
 - カバレッジ率は下限であって、テスト十分性の証明ではない
 - 上位層（E2E）で捕まえられるからといって、下位層で捕まえるべきものを上位層に押し上げない
 
-**実装の全探索テスト**: 設計の検査で `explore` を使って調べた決まりがあり、その判断を DB・通信・画面なしで本番の関数として呼べるときは、ユニット層のテストを、本番の関数をできる操作の全部の順序で呼ぶテストにする（[references/exhaustive-tests.md](references/exhaustive-tests.md)）。新しく書くコードは、呼べるように判断と保存を分けて設計する。使わないときは、理由をメモに 1 行書く。保存・ロック・取引は、今までどおり統合テストで確かめる。
+**実装の全探索テスト**: 設計の検査で `explore` を使った決まりの判断を、DB・通信・画面なしの本番の関数で呼べるなら、全部の操作の順序で呼ぶテストを書く。使わないなら理由をメモに書く。
 
 ---
 

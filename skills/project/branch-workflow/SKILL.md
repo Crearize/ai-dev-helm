@@ -61,7 +61,7 @@ main への取り込みは quality-check を完走してから行う。quality-g
 
 **宣言した保護ブランチ**（`.ai-dev-helm.json` の `workflow.protectedBranches`。例: release）: hook は main と同じくゲート対象にする。main を通った内容だけの反映（release の上で `git merge <main の SHA>` → `git push origin release`）はフラグ無しで通るので、保護ブランチへは main を通してから反映する。判定の詳細は quality-check の「hook の完全な契約」の「宣言した保護ブランチ」。
 
-**既定の枝が main でない製品**（例: 普段の PR の行き先が develop）: 既定の枝を `workflow.protectedBranches` に宣言すると、hook も差分の基準もその枝を main と同じに扱う。このスキルの「main」は、その枝に読み替える。作業の枝を main へ直接出すとき（緊急の修正など）は、`quality-context` に `--base origin/main` を付ける（`documents/development/quality-policy.md` §2「基準 ref」）。
+**既定の枝が main でない製品**（例: 普段の PR の行き先が develop）: 既定の枝を上と同じ所に宣言し、このスキルの「main」をその枝に読み替える（差分の相手は `documents/development/quality-policy.md` §2「基準 ref」）。
 
 | 状況 | 手順 |
 |------|------|
